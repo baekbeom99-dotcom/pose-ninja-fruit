@@ -67,6 +67,12 @@ function runTests() {
     'BREAKOUT guide shows only two-hand movement & wrist-height seesaw tilt'
   );
 
+  const clawTitles = getPostureGuideForMode('CLAW_MACHINE').cards.map((c) => c.title).join('|');
+  assert(
+    clawTitles.includes('머리') && clawTitles.includes('양팔'),
+    'CLAW_MACHINE guide shows head left/right aiming & both-arms spread drop controls'
+  );
+
   assert(Object.keys(MODE_POSTURE_GUIDES).length === modes.length, 'Every CONFIG.MODES entry has its own isolated guide');
 
   console.log(`\nGuide Tests Complete: ${passed}/${total} passed.`);

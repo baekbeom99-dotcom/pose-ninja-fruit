@@ -135,6 +135,10 @@ class App {
         this.gameEngine.mouthEngine.setPointerFallback(x, y, null);
       }
 
+      if (this.gameEngine && this.gameEngine.gameMode === 'CLAW_MACHINE') {
+        this.gameEngine.clawEngine.setPointerX(x);
+      }
+
       if (!isDown) return;
       const now = performance.now();
       // Inject into P1 Right Blade as pointer emulation
@@ -171,6 +175,12 @@ class App {
           this.gameEngine.mouthEngine.setPointerFallback(null, null, true);
         }
       }
+      if (this.gameEngine && this.gameEngine.gameMode === 'CLAW_MACHINE' && this.gameEngine.state === 'PLAYING') {
+        if (e.code === 'Space' || e.code === 'ArrowDown') {
+          e.preventDefault();
+          this.gameEngine.clawEngine.triggerDrop();
+        }
+      }
     });
 
     window.addEventListener('keyup', (e) => {
@@ -204,6 +214,13 @@ class App {
         if (!e.target.closest('button')) {
           this.gameEngine.mouthEngine.setPointerFallback(e.clientX, e.clientY, true);
         }
+      }
+      if (this.gameEngine && this.gameEngine.gameMode === 'CLAW_MACHINE' && this.gameEngine.state === 'PLAYING') {
+        if (!e.target.closest('button')) {
+          this.gameEngine.clawEngine.setPointerX(e.clientX);
+          this.gameEngine.clawEngine.triggerDrop();
+        }
+        return;
       }
       isDown = true;
       handlePointerMove(e.clientX, e.clientY);
@@ -239,6 +256,13 @@ class App {
         if (!e.target.closest('button') && e.touches.length > 0) {
           this.gameEngine.mouthEngine.setPointerFallback(e.touches[0].clientX, e.touches[0].clientY, true);
         }
+      }
+      if (this.gameEngine && this.gameEngine.gameMode === 'CLAW_MACHINE' && this.gameEngine.state === 'PLAYING') {
+        if (!e.target.closest('button') && e.touches.length > 0) {
+          this.gameEngine.clawEngine.setPointerX(e.touches[0].clientX);
+          this.gameEngine.clawEngine.triggerDrop();
+        }
+        return;
       }
       isDown = true;
       if (e.touches.length > 0) {

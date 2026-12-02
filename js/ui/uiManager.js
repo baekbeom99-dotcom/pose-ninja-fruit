@@ -62,6 +62,7 @@ export class UIManager {
     this.btnModeUmbrella = document.getElementById('btn-mode-umbrella');
     this.btnModeBreakout = document.getElementById('btn-mode-breakout');
     this.btnModeMouth = document.getElementById('btn-mode-mouth');
+    this.btnModeClaw = document.getElementById('btn-mode-claw');
     this.mouthSubmodeRow = document.getElementById('mouth-submode-row');
     this.btnMouthToss = document.getElementById('btn-mouth-toss');
     this.btnMouthRain = document.getElementById('btn-mouth-rain');
@@ -100,7 +101,8 @@ export class UIManager {
       { btn: this.btnModeRedLight, mode: 'RED_LIGHT' },
       { btn: this.btnModeUmbrella, mode: 'UMBRELLA' },
       { btn: this.btnModeBreakout, mode: 'BREAKOUT' },
-      { btn: this.btnModeMouth, mode: 'MOUTH_CATCH' }
+      { btn: this.btnModeMouth, mode: 'MOUTH_CATCH' },
+      { btn: this.btnModeClaw, mode: 'CLAW_MACHINE' }
     ];
 
     const updateMouthSubButtons = (sub) => {
@@ -238,7 +240,8 @@ export class UIManager {
       this.btnModeRedLight,
       this.btnModeUmbrella,
       this.btnModeBreakout,
-      this.btnModeMouth
+      this.btnModeMouth,
+      this.btnModeClaw
     ].forEach(btn => {
       if (btn) btn.classList.remove('active');
     });
@@ -393,6 +396,24 @@ export class UIManager {
         this.instructionTip2.innerHTML =
           '🕹️ <strong>방식 선택 & 폴백</strong>: 위 버튼으로 <code>튀어오르기</code> / <code>하늘비</code>를 고르거나 마우스 클릭/<code>Space</code>로 입 열기 가능!';
       }
+    } else if (mode === 'CLAW_MACHINE') {
+      if (this.btnModeClaw) this.btnModeClaw.classList.add('active');
+      if (this.instructionModeDesc) {
+        this.instructionModeDesc.innerHTML =
+          '🧸 <strong>인형뽑기 모드</strong>: <strong>머리 좌표(🙂)</strong>로 집게를 좌우 이동하고 <strong>양팔을 활짝 벌려(🙌)</strong> 하강시키세요!';
+      }
+      if (this.instructionSpecial) {
+        this.instructionSpecial.innerHTML =
+          '📏 <strong>다양한 크기의 인형 & 정확도</strong>: 크기가 제각각인 인형의 <strong>55% 이상</strong>에 제대로 닿아야 집기를 시도할 수 있습니다!';
+      }
+      if (this.instructionTip1) {
+        this.instructionTip1.innerHTML =
+          '🎲 <strong>아케이드 확률 스릴</strong>: 제대로 닿아도 잡기 성공 <strong>50%</strong> · 출구로 이동 중 <strong>30% 확률</strong>로 뚝 떨어질 수 있습니다!';
+      }
+      if (this.instructionTip2) {
+        this.instructionTip2.innerHTML =
+          '🕹️ <strong>간편 조작 지원</strong>: 마우스 좌우 이동으로 조준 후 클릭 또는 <code>Space</code> 키로 집게를 내릴 수 있습니다!';
+      }
     } else {
       restoreFruitTips();
       if (this.btnModeClassic) this.btnModeClassic.classList.add('active');
@@ -411,7 +432,8 @@ export class UIManager {
       mode !== 'RED_LIGHT' &&
       mode !== 'UMBRELLA' &&
       mode !== 'BREAKOUT' &&
-      mode !== 'MOUTH_CATCH'
+      mode !== 'MOUTH_CATCH' &&
+      mode !== 'CLAW_MACHINE'
     ) {
       restoreFruitTips();
     }
@@ -432,7 +454,8 @@ export class UIManager {
       gameMode === 'RED_LIGHT' ||
       gameMode === 'UMBRELLA' ||
       gameMode === 'BREAKOUT' ||
-      gameMode === 'MOUTH_CATCH';
+      gameMode === 'MOUTH_CATCH' ||
+      gameMode === 'CLAW_MACHINE';
     if (this.livesContainer) {
       this.livesContainer.classList.toggle('hidden', gameMode === 'RED_LIGHT');
     }
@@ -646,6 +669,10 @@ export class UIManager {
       MOUTH_CATCH: {
         title: '😮 입을 크게 벌려 받아먹으세요!',
         sub: '음식·노랑/초록버섯만 냠냠! 💣·🔴독버섯은 입을 다물어 피하세요!'
+      },
+      CLAW_MACHINE: {
+        title: '🙌 머리로 좌우 이동, 양팔 벌려 집게 하강!',
+        sub: '인형의 일정 부분 이상 맞춰야 잡기 시도(50% 성공 · 이동 중 30% 낙하)!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',

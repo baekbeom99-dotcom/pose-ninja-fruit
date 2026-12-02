@@ -15,6 +15,7 @@ import { RedLightEngine } from './redlight/redLightEngine.js';
 import { UmbrellaEngine } from './umbrella/umbrellaEngine.js';
 import { BreakoutEngine } from './breakout/breakoutEngine.js';
 import { MouthEngine } from './mouth/mouthEngine.js';
+import { ClawEngine } from './claw/clawEngine.js';
 import { FaceTracker } from '../camera/faceTracker.js';
 import { soundManager } from '../audio/soundManager.js';
 
@@ -150,6 +151,18 @@ export class GameEngine {
       this.lives = lives;
     };
 
+    // Claw Machine Mode Subsystem ("🧸 인형뽑기")
+    this.clawEngine = new ClawEngine(this.width, this.height, this.ui, soundManager);
+    this.clawEngine.onGameOver = () => {
+      this.triggerGameOver();
+    };
+    this.clawEngine.onScore = (score) => {
+      this.p1Score = score;
+    };
+    this.clawEngine.onLivesChanged = (lives) => {
+      this.lives = lives;
+    };
+
     this._bindFruitCallbacks();
     this._setupResizeHandler();
     this._bindUIExit();
@@ -274,6 +287,9 @@ export class GameEngine {
       if (this.mouthEngine) {
         this.mouthEngine.resize(w, h);
       }
+      if (this.clawEngine) {
+        this.clawEngine.resize(w, h);
+      }
     };
 
     window.addEventListener('resize', resize);
@@ -318,6 +334,10 @@ export class GameEngine {
       this.mouthEngine.stop();
       this.mouthEngine.reset();
     }
+    if (this.clawEngine) {
+      this.clawEngine.stop();
+      this.clawEngine.reset();
+    }
     this.fruitManager.reset();
     this.particles.clear();
     this.ui.updateScores(0, 0, this.isTwoPlayerMode);
@@ -336,7 +356,8 @@ export class GameEngine {
       [CONFIG.MODES.RED_LIGHT]: this.redLightEngine,
       [CONFIG.MODES.UMBRELLA]: this.umbrellaEngine,
       [CONFIG.MODES.BREAKOUT]: this.breakoutEngine,
-      [CONFIG.MODES.MOUTH_CATCH]: this.mouthEngine
+      [CONFIG.MODES.MOUTH_CATCH]: this.mouthEngine,
+      [CONFIG.MODES.CLAW_MACHINE]: this.clawEngine
     };
   }
 
@@ -543,6 +564,15 @@ export class GameEngine {
             ? this.faceTracker.detect(this.video, currentTime, CONFIG.CANVAS.MIRROR)
             : null;
         this.mouthEngine.update(dt, currentTime, faceData, this.lastHeadPose);
+      }
+      this.lastPoses = poses;
+      return;
+    }
+
+    // Claw Machine Mode Update Loop (Head X steering + Both Arms Spread Drop)
+    if (this.gameMode === CONFIG.MODES.CLAW_MACHINE) {
+      if (this.state === GameState.PLAYING) {
+        this.clawEngine.update(dt, currentTime, poses, this.lastHeadPose, CONFIG.CANVAS.MIRROR);
       }
       this.lastPoses = poses;
       return;

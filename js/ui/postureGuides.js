@@ -318,6 +318,41 @@ export const MODE_POSTURE_GUIDES = {
         `)
       }
     ]
+  },
+  CLAW_MACHINE: {
+    title: '🧸 인형뽑기 자세 가이드',
+    desc: '머리로 집게를 좌우 조준하고, 양팔을 활짝 벌려 집게를 내리세요!',
+    cards: [
+      {
+        title: '머리 좌우 이동 = 집게 조준',
+        desc: '머리를 좌우로 움직여 다양한 크기의 인형 중앙에 집게를 정확히 맞추세요 (55% 이상 접촉 필요).',
+        svg: makeStickSvg(`
+          <line x1="16" y1="20" x2="84" y2="20" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+          <line x1="50" y1="20" x2="50" y2="34" stroke="#e2e8f0" stroke-width="2.5"/>
+          <circle cx="50" cy="40" r="8" fill="#f472b6"/>
+          <path d="M24,40 L36,40 M64,40 L76,40" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+          <polyline points="30,35 24,40 30,45" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+          <polyline points="70,35 76,40 70,45" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="50" y1="48" x2="50" y2="75" stroke="#f472b6" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="75" x2="38" y2="92" stroke="#f472b6" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="75" x2="62" y2="92" stroke="#f472b6" stroke-width="4" stroke-linecap="round"/>
+        `)
+      },
+      {
+        title: '양팔 활짝 벌리기 = 집게 하강',
+        desc: '목표 인형 위에서 양팔을 좌우로 넓게 벌리면 집게가 하강해 인형을 집어 올립니다!',
+        svg: makeStickSvg(`
+          <circle cx="50" cy="24" r="8" fill="#fde047"/>
+          <line x1="50" y1="32" x2="50" y2="66" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="66" x2="36" y2="90" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="66" x2="64" y2="90" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="42" x2="12" y2="38" stroke="#4ade80" stroke-width="5" stroke-linecap="round"/>
+          <line x1="50" y1="42" x2="88" y2="38" stroke="#4ade80" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="12" cy="38" r="4.5" fill="#ffffff"/>
+          <circle cx="88" cy="38" r="4.5" fill="#ffffff"/>
+        `)
+      }
+    ]
   }
 };
 
