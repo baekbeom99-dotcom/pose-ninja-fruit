@@ -404,7 +404,7 @@ export class UIManager {
       }
       if (this.instructionSpecial) {
         this.instructionSpecial.innerHTML =
-          '📏 <strong>다양한 크기의 인형 & 정확도</strong>: 크기가 제각각인 인형의 <strong>55% 이상</strong>에 제대로 닿아야 집기를 시도할 수 있습니다!';
+          '🧲 <strong>물리 집게 & 진열대</strong>: 대형 3발 물리 집게로 다양한 인형의 <strong>55% 이상</strong>을 감싸 뽑으면 좌우 여백 진열대에 전시됩니다!';
       }
       if (this.instructionTip1) {
         this.instructionTip1.innerHTML =

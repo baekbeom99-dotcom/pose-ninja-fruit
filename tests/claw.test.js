@@ -1,6 +1,7 @@
 import { CONFIG } from '../js/config.js';
 import {
   CLAW_DOLL_TYPES,
+  CLAW_GRIP_HALF_WIDTH,
   ClawEngine,
   ClawState,
   GRAB_SUCCESS_PROB,
@@ -29,6 +30,7 @@ function makeMockCtx() {
     restore() {},
     translate() {},
     rotate() {},
+    scale() {},
     beginPath() {},
     closePath() {},
     arc() {},
@@ -62,11 +64,9 @@ function makePose({ headX = 0.5, armSpread = false } = {}) {
   lm[11] = { x: 0.42, y: 0.48, visibility: 0.99 };
   lm[12] = { x: 0.58, y: 0.48, visibility: 0.99 };
   if (armSpread) {
-    // Wide apart horizontally (> 2.15x shoulder width)
     lm[15] = { x: 0.14, y: 0.48, visibility: 0.99 };
     lm[16] = { x: 0.86, y: 0.48, visibility: 0.99 };
   } else {
-    // Arms relaxed near body
     lm[15] = { x: 0.40, y: 0.70, visibility: 0.99 };
     lm[16] = { x: 0.60, y: 0.70, visibility: 0.99 };
   }
@@ -82,11 +82,11 @@ function makeSeqRng(values, fallback = 0.9) {
 }
 
 function runTests() {
-  console.log('--- Testing Claw Machine Mode (Head Aim, Arm Spread Drop, Coverage, 50%/30% Odds) ---');
+  console.log('--- Testing Claw Machine Mode (Compact Box, Physics Pile, Enlarged Claw, Side Shelves) ---');
   assert(CONFIG.MODES.CLAW_MACHINE === 'CLAW_MACHINE', 'CONFIG.MODES registers CLAW_MACHINE mode');
   assert(
-    GRAB_SUCCESS_PROB === 0.5 && MID_MOVE_DROP_PROB === 0.3 && MIN_DOLL_COVERAGE >= 0.5,
-    'Probability constants match spec (50% grab, 30% mid-move drop, >= 50% coverage threshold)'
+    GRAB_SUCCESS_PROB === 0.5 && MID_MOVE_DROP_PROB === 0.3 && MIN_DOLL_COVERAGE >= 0.5 && CLAW_GRIP_HALF_WIDTH >= 55,
+    `Probability & enlarged claw constants match spec (50% grab, 30% drop, clawHalfW=${CLAW_GRIP_HALF_WIDTH})`
   );
 
   const uniqueWidths = new Set(CLAW_DOLL_TYPES.map((d) => d.radiusX));
@@ -95,13 +95,6 @@ function runTests() {
     `Diverse doll roster (${CLAW_DOLL_TYPES.length} kinds, ${uniqueWidths.size} distinct sizes)`
   );
 
-  // 1. Arm spread detection helper
-  const neutralPose = makePose({ armSpread: false })[0];
-  const spreadPose = makePose({ armSpread: true })[0];
-  assert(checkArmsSpread(neutralPose).spread === false, 'Neutral relaxed arms do not trigger spread drop');
-  assert(checkArmsSpread(spreadPose).spread === true, 'Wide open arms trigger spread drop');
-
-  // 2. Head X movement steers claw left & right
   const mockSfx = {
     playClawDrop: () => {},
     playClawGrab: () => {},
@@ -110,38 +103,66 @@ function runTests() {
   };
   const engine = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
   engine.start();
+
+  // 1. Compact box width & wide side margins so arm-spread stays inside webcam at left/right edges
+  const layout = engine.getLayout();
+  const widthRatio = layout.cabWidth / engine.width;
+  const leftMargin = layout.cabLeft;
+  const rightMargin = engine.width - layout.cabRight;
+  assert(
+    widthRatio <= 0.58 && leftMargin >= 240 && rightMargin >= 240,
+    `Cabinet narrowed (${Math.round(widthRatio * 100)}% width, L=${leftMargin}px, R=${rightMargin}px margins)`
+  );
+
+  // 2. Dense doll count filling ~1/3 of bin height via physics settling
+  const binHeight = layout.pitFloorY - layout.railY;
+  const topDollY = Math.min(...engine.dolls.map((d) => d.y - d.radiusY));
+  const fillHeight = layout.pitFloorY - topDollY;
+  const fillFraction = fillHeight / binHeight;
+  assert(
+    engine.dolls.length >= 20 && fillFraction >= 0.28 && fillFraction <= 0.44,
+    `Dense physics pile (${engine.dolls.length} dolls) fills ~1/3 of bin (${Math.round(fillFraction * 100)}%)`
+  );
+
+  // 3. Arm spread detection helper
+  const neutralPose = makePose({ armSpread: false })[0];
+  const spreadPose = makePose({ armSpread: true })[0];
+  assert(checkArmsSpread(neutralPose).spread === false, 'Neutral relaxed arms do not trigger spread drop');
+  assert(checkArmsSpread(spreadPose).spread === true, 'Wide open arms trigger spread drop');
+
+  // 4. Head X movement steers claw left & right
   const initialX = engine.claw.x;
-  // Raw headX = 0.75 -> mirrored 0.25 -> left side of pit
   for (let i = 0; i < 20; i++) {
-    engine.update(0.03, performance.now(), makePose({ headX: 0.75, armSpread: false }), null, true);
+    engine.update(0.03, performance.now(), makePose({ headX: 0.72, armSpread: false }), null, true);
   }
   const leftX = engine.claw.x;
-  // Raw headX = 0.25 -> mirrored 0.75 -> right side of pit
   for (let i = 0; i < 25; i++) {
-    engine.update(0.03, performance.now(), makePose({ headX: 0.25, armSpread: false }), null, true);
+    engine.update(0.03, performance.now(), makePose({ headX: 0.28, armSpread: false }), null, true);
   }
   const rightX = engine.claw.x;
-  assert(leftX < initialX && rightX > leftX + 200, 'Head X coordinate steers claw left and right smoothly');
+  assert(leftX < initialX && rightX > leftX + 140, 'Head X coordinate steers claw left and right smoothly');
 
-  // 3. Spreading both arms triggers claw DESCENDING state
+  // 5. Spreading both arms triggers claw DESCENDING state
   for (let i = 0; i < 10; i++) {
     engine.update(0.03, performance.now(), makePose({ headX: 0.5, armSpread: true }), null, true);
   }
   assert(engine.clawState === ClawState.DESCENDING, 'Spreading both arms triggers claw descent');
 
-  // 4. Coverage threshold check: peripheral touch (< MIN_DOLL_COVERAGE) cannot grab even if rng = 0.0
-  const testDoll = { ...CLAW_DOLL_TYPES[8], x: 700, y: 600, rowOffset: 0.95 }; // radiusX = 41
+  // 6. Coverage threshold + physics impulse rejection check
+  const testDoll = { ...CLAW_DOLL_TYPES[8], x: 700, y: 600 }; // radiusX = 41
   const centerCov = computeDollCoverage(700, 600, testDoll);
-  const edgeCov = computeDollCoverage(775, 600, testDoll); // barely clipping right corner
+  const edgeCov = computeDollCoverage(785, 600, testDoll);
   assert(
     centerCov >= MIN_DOLL_COVERAGE && edgeCov > 0 && edgeCov < MIN_DOLL_COVERAGE,
     `Coverage threshold rejects shallow edge touch (${edgeCov.toFixed(2)} < ${MIN_DOLL_COVERAGE} <= ${centerCov.toFixed(2)})`
   );
 
-  const edgeEngine = new ClawEngine(1280, 720, null, mockSfx, () => 0.0); // rng=0.0 would always grab if allowed
+  const edgeEngine = new ClawEngine(1280, 720, null, mockSfx, () => 0.0);
   edgeEngine.start();
-  edgeEngine.dolls = [{ ...CLAW_DOLL_TYPES[8], x: 700, y: edgeEngine.getLayout().pitFloorY - 40, rowOffset: 1.0 }];
-  edgeEngine.claw.x = 772; // edge contact only (< 55%)
+  const edgeLayout = edgeEngine.getLayout();
+  const soloEdgeDoll = { ...CLAW_DOLL_TYPES[8], x: edgeLayout.pitLeft + 100, y: edgeLayout.pitFloorY - 40 };
+  edgeEngine.dolls = [soloEdgeDoll];
+  edgeEngine.claw.x = soloEdgeDoll.x + 84; // edge contact only (< 55%)
   edgeEngine.triggerDrop();
   for (let i = 0; i < 120; i++) {
     edgeEngine.update(0.02, performance.now(), null, null, true);
@@ -151,15 +172,15 @@ function runTests() {
     'Insufficient doll contact prevents grabbing even with 0.0 rng roll and deducts 1 life'
   );
 
-  // 5. 50% grab probability check: rng = 0.49 succeeds in picking up doll; rng = 0.51 slips
+  // 7. 50% grab probability check: rng = 0.49 succeeds; rng = 0.51 slips via physics
   const grabWinEng = new ClawEngine(1280, 720, null, mockSfx);
   grabWinEng.start();
-  grabWinEng.rng = makeSeqRng([0.49, 0.99], 0.99); // set after start() so pit spawn does not consume rolls
-  const targetDollWin = { ...CLAW_DOLL_TYPES[9], x: 750, y: grabWinEng.getLayout().pitFloorY - 42, rowOffset: 0.95 };
-  grabWinEng.dolls = [targetDollWin];
-  grabWinEng.claw.x = 750;
+  grabWinEng.rng = makeSeqRng([0.49, 0.99], 0.99);
+  const gwLayout = grabWinEng.getLayout();
+  grabWinEng.dolls = [{ ...CLAW_DOLL_TYPES[9], x: gwLayout.pitLeft + 160, y: gwLayout.pitFloorY - 42 }];
+  grabWinEng.claw.x = gwLayout.pitLeft + 160;
   grabWinEng.triggerDrop();
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 120; i++) {
     grabWinEng.update(0.02, performance.now(), null, null, true);
     if (grabWinEng.clawState === ClawState.CARRY_UP) break;
   }
@@ -171,10 +192,11 @@ function runTests() {
   const grabFailEng = new ClawEngine(1280, 720, null, mockSfx);
   grabFailEng.start();
   grabFailEng.rng = makeSeqRng([0.51], 0.51);
-  grabFailEng.dolls = [{ ...CLAW_DOLL_TYPES[9], x: 750, y: grabFailEng.getLayout().pitFloorY - 42, rowOffset: 0.95 }];
-  grabFailEng.claw.x = 750;
+  const gfLayout = grabFailEng.getLayout();
+  grabFailEng.dolls = [{ ...CLAW_DOLL_TYPES[9], x: gfLayout.pitLeft + 160, y: gfLayout.pitFloorY - 42 }];
+  grabFailEng.claw.x = gfLayout.pitLeft + 160;
   grabFailEng.triggerDrop();
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 120; i++) {
     grabFailEng.update(0.02, performance.now(), null, null, true);
     if (grabFailEng.clawState === ClawState.CARRY_UP) break;
   }
@@ -183,20 +205,21 @@ function runTests() {
     'Grab fails/slips with rng >= 0.50 (50% grab rate) and deducts 1 life'
   );
 
-  // 6. 30% mid-move drop check: rng = 0.29 drops doll during CARRY_MOVE; rng = 0.31 delivers to chute for score
+  // 8. 30% mid-move drop returns doll to live physics pit; >= 0.30 delivers to chute & places on side shelf
   const midDropEng = new ClawEngine(1280, 720, null, mockSfx);
   midDropEng.start();
-  midDropEng.rng = makeSeqRng([0.1, 0.29, 0.4], 0.4);
-  midDropEng.dolls = [{ ...CLAW_DOLL_TYPES[10], x: 920, y: midDropEng.getLayout().pitFloorY - 42, rowOffset: 0.95 }];
-  midDropEng.claw.x = 920;
+  midDropEng.rng = makeSeqRng([0.1, 0.29, 0.3], 0.3);
+  const mdLayout = midDropEng.getLayout();
+  midDropEng.dolls = [{ ...CLAW_DOLL_TYPES[10], x: mdLayout.pitRight - 65, y: mdLayout.pitFloorY - 42 }];
+  midDropEng.claw.x = mdLayout.pitRight - 65;
   midDropEng.triggerDrop();
   for (let i = 0; i < 450; i++) {
     midDropEng.update(0.02, performance.now(), null, null, true);
-    if (midDropEng.clawState === ClawState.AIMING && midDropEng.fallingDolls.length === 0) break;
+    if (midDropEng.clawState === ClawState.AIMING) break;
   }
   assert(
     midDropEng.claw.dropTriggeredMidway === true && midDropEng.caughtCount === 0 && midDropEng.lives === 4 && midDropEng.dolls.length === 1,
-    'Mid-carry roll < 0.30 (30% chance) drops doll back into pit and deducts 1 life'
+    'Mid-carry roll < 0.30 (30% chance) drops doll back into live physics pit and deducts 1 life'
   );
 
   let scored = 0;
@@ -204,20 +227,35 @@ function runTests() {
   fullWinEng.onScore = (s) => { scored = s; };
   fullWinEng.start();
   fullWinEng.rng = makeSeqRng([0.1, 0.31], 0.6);
-  const prizeDoll = { ...CLAW_DOLL_TYPES[10], x: 920, y: fullWinEng.getLayout().pitFloorY - 42, rowOffset: 0.95 };
+  const fwLayout = fullWinEng.getLayout();
+  const prizeDoll = { ...CLAW_DOLL_TYPES[10], x: fwLayout.pitRight - 65, y: fwLayout.pitFloorY - 42 };
   fullWinEng.dolls = [prizeDoll];
-  fullWinEng.claw.x = 920;
+  fullWinEng.claw.x = fwLayout.pitRight - 65;
   fullWinEng.triggerDrop();
   for (let i = 0; i < 450; i++) {
     fullWinEng.update(0.02, performance.now(), null, null, true);
-    if (fullWinEng.clawState === ClawState.AIMING && fullWinEng.fallingDolls.length === 0) break;
+    if (fullWinEng.clawState === ClawState.AIMING && fullWinEng.chuteDolls.length === 0) break;
   }
   assert(
     fullWinEng.caughtCount === 1 && scored === prizeDoll.points && fullWinEng.lives === 5,
-    'Mid-carry roll >= 0.30 delivers doll cleanly to chute, awards points, and preserves lives'
+    'Mid-carry roll >= 0.30 delivers doll cleanly down chute, awards points, and preserves lives'
   );
 
-  // 7. Losing all 5 hearts triggers GAMEOVER
+  // 9. Caught dolls display in Left and Right margin shelves outside the box
+  const slot0 = fullWinEng.getShelfSlotPosition(0, fwLayout);
+  const slot1 = fullWinEng.getShelfSlotPosition(1, fwLayout);
+  const slot2 = fullWinEng.getShelfSlotPosition(2, fwLayout);
+  assert(
+    slot0.side === 'LEFT' &&
+      slot0.x < fwLayout.cabLeft &&
+      slot1.side === 'RIGHT' &&
+      slot1.x > fwLayout.cabRight &&
+      slot2.side === 'LEFT' &&
+      slot2.x < fwLayout.cabLeft,
+    'Caught dolls are arranged alternatingly on Left and Right side margin shelves outside the box'
+  );
+
+  // 10. Losing all 5 hearts triggers GAMEOVER
   let isGameOver = false;
   const goEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.99);
   goEng.onGameOver = () => { isGameOver = true; };
@@ -230,16 +268,17 @@ function runTests() {
   }
   assert(goEng.state === 'GAMEOVER' && isGameOver === true, 'Reaching 0 lives triggers GAMEOVER callback');
 
-  // 8. Headless render test
+  // 11. Headless render test including side shelf trophies
   const renderEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
   renderEng.start();
+  renderEng.caughtDolls.push(CLAW_DOLL_TYPES[0], CLAW_DOLL_TYPES[10]);
   let renderErr = null;
   try {
     renderEng.render(makeMockCtx());
   } catch (err) {
     renderErr = err;
   }
-  assert(renderErr === null, 'Headless render draws cabinet, claw, and all doll varieties without errors');
+  assert(renderErr === null, 'Headless render draws compact cabinet, detailed claw, 1/3 pile, and side margin shelves without errors');
 
   console.log(`\nClaw Tests: ${passed}/${total} passed.`);
   if (passed !== total) process.exit(1);

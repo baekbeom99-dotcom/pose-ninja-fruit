@@ -5,11 +5,15 @@
  *   - Head X coordinate steers the overhead crane cart left/right while AIMING
  *   - Spreading both arms wide triggers the claw descent (mouse/touch/Space fallback supported)
  *
- * Mechanics:
- *   - Variety of plush dolls with distinct sizes, silhouettes, and point values
- *   - Coverage Gate: claw must overlap at least 55% (MIN_DOLL_COVERAGE) of a doll to attempt grabbing
+ * Physics & Arcade Mechanics:
+ *   - Compact centered cabinet (~50% viewport width) so arm spreads at edges remain inside camera view
+ *   - 2D Rigid-Circle Stacking & Prong-Collision Physics Engine for all dolls in the pit
+ *   - Dense assortment (~28 dolls) filling the bottom ~1/3 of the machine bin
+ *   - Large detailed 3-prong hydraulic claw that physically nudges, squeezes, carries, and drops dolls
+ *   - Coverage Gate: claw must wrap >= 55% (MIN_DOLL_COVERAGE) of a doll to attempt grabbing
  *   - Grab Success Probability: 50% (GRAB_SUCCESS_PROB) upon valid grab contact
- *   - Mid-Carry Drop Probability: 30% (MID_MOVE_DROP_PROB) of dropping the carried doll while moving to chute
+ *   - Mid-Carry Drop Probability: 30% (MID_MOVE_DROP_PROB) of dropping the doll during carry
+ *   - Caught dolls are displayed on dedicated Left & Right margin trophy shelves!
  */
 
 import { soundManager } from '../../audio/soundManager.js';
@@ -27,7 +31,7 @@ export const ClawState = {
 export const GRAB_SUCCESS_PROB = 0.5;
 export const MID_MOVE_DROP_PROB = 0.3;
 export const MIN_DOLL_COVERAGE = 0.55;
-export const CLAW_GRIP_HALF_WIDTH = 44;
+export const CLAW_GRIP_HALF_WIDTH = 58; // Large heavy-duty arcade claw reach
 
 export const CLAW_DOLL_TYPES = [
   {
@@ -162,9 +166,8 @@ function isVisible(pt) {
 }
 
 /**
- * Computes how much of a doll is encompassed by the claw grip [clawX - halfW, clawX + halfW]
- * and vertical reach down to the doll center.
- * Returns normalized coverage in [0, 1].
+ * Computes physical overlap ratio between the claw's inner grip span [clawX - halfW, clawX + halfW]
+ * and the doll body, weighted by vertical prong depth reach. Returns [0, 1].
  */
 export function computeDollCoverage(clawX, clawY, doll, gripHalfWidth = CLAW_GRIP_HALF_WIDTH) {
   if (!doll) return 0;
@@ -177,8 +180,8 @@ export function computeDollCoverage(clawX, clawY, doll, gripHalfWidth = CLAW_GRI
   if (overlapWidth <= 0) return 0;
 
   const horizRatio = overlapWidth / Math.max(1, doll.radiusX * 2);
-  const topTouchY = doll.y - doll.radiusY * 1.15;
-  const vertRatio = clamp((clawY - topTouchY) / Math.max(1, doll.radiusY * 1.05), 0, 1);
+  const topTouchY = doll.y - doll.radiusY * 1.25;
+  const vertRatio = clamp((clawY - topTouchY) / Math.max(1, doll.radiusY * 1.1), 0, 1);
 
   return horizRatio * vertRatio;
 }
@@ -202,7 +205,6 @@ export function checkArmsSpread(landmarks) {
   const wristSpanX = Math.abs(lWr.x - rWr.x);
   const ratio = wristSpanX / shoulderWidth;
 
-  // Require arms significantly wider than shoulder width and reasonably open horizontally
   const spread = ratio >= 2.15 && wristSpanX >= 0.26;
   return { spread, ratio };
 }
@@ -227,22 +229,24 @@ export class ClawEngine {
 
     this.caughtDolls = [];
     this.dolls = [];
-    this.fallingDolls = [];
+    this.chuteDolls = []; // Dolls dropping down the prize chute
     this.particles = [];
     this.floatingTexts = [];
 
     this.claw = {
-      x: width * 0.55,
-      targetX: width * 0.55,
+      x: width * 0.52,
+      targetX: width * 0.52,
       y: 120,
       openFactor: 1.0, // 1 = open prongs, 0 = closed prongs
       swingAngle: 0,
       heldDoll: null,
+      heldOffsetX: 0,
+      heldOffsetY: 56,
       grabSuccess: false,
       dropTriggeredMidway: false,
       willDropMidway: false,
       midDropProgress: 0.5,
-      moveStartX: width * 0.55,
+      moveStartX: width * 0.52,
       stateTimer: 0
     };
 
@@ -262,23 +266,30 @@ export class ClawEngine {
     this.reset();
   }
 
+  /**
+   * Compact centered cabinet (~50% viewport width) leaving wide Left & Right margins
+   * so arm-spread tracking stays inside the camera frame and caught dolls display cleanly on both sides.
+   */
   getLayout() {
     const w = this.width;
     const h = this.height;
-    const cabMarginX = Math.max(48, w * 0.07);
-    const cabLeft = cabMarginX;
-    const cabRight = w - cabMarginX;
+    const cabWidth = Math.round(clamp(w * 0.52, 420, 680));
+    const cabLeft = Math.round((w - cabWidth) * 0.5);
+    const cabRight = cabLeft + cabWidth;
     const cabTop = 74;
-    const cabBottom = h - 30;
-    const railY = cabTop + 50;
-    const chuteWidth = clamp((cabRight - cabLeft) * 0.17, 130, 210);
-    const chuteCenterX = cabLeft + chuteWidth * 0.5 + 10;
-    const pitLeft = cabLeft + chuteWidth + 24;
-    const pitRight = cabRight - 22;
-    const pitFloorY = cabBottom - 36;
-    const clawHomeY = railY + 46;
+    const cabBottom = h - 38;
+    const railY = cabTop + 48;
+    const chuteWidth = clamp(cabWidth * 0.21, 108, 142);
+    const chuteCenterX = cabLeft + chuteWidth * 0.5 + 8;
+    const dividerX = cabLeft + chuteWidth + 10;
+    const dividerTopY = cabBottom - 165;
+    const pitLeft = dividerX + 8;
+    const pitRight = cabRight - 16;
+    const pitFloorY = cabBottom - 26;
+    const clawHomeY = railY + 48;
 
     return {
+      cabWidth,
       cabLeft,
       cabRight,
       cabTop,
@@ -286,10 +297,41 @@ export class ClawEngine {
       railY,
       chuteWidth,
       chuteCenterX,
+      dividerX,
+      dividerTopY,
       pitLeft,
       pitRight,
       pitFloorY,
-      clawHomeY
+      clawHomeY,
+      leftMarginRight: cabLeft - 14,
+      rightMarginLeft: cabRight + 14
+    };
+  }
+
+  /**
+   * Maps caught doll index (0, 1, 2, ...) to alternating Left & Right side margin display shelf coords.
+   */
+  getShelfSlotPosition(index, layout = this.getLayout()) {
+    const isLeftSide = index % 2 === 0;
+    const sideSlotIdx = Math.floor(index / 2);
+    const col = sideSlotIdx % 2;
+    const row = Math.floor(sideSlotIdx / 2);
+
+    const shelfWidth = isLeftSide ? Math.max(120, layout.leftMarginRight - 16) : Math.max(120, this.width - layout.rightMarginLeft - 16);
+    const baseLeft = isLeftSide ? 16 : layout.rightMarginLeft;
+
+    const colSpacing = shelfWidth / 2;
+    const x = baseLeft + colSpacing * (col + 0.5);
+    const rowSpacing = 88;
+    const bottomShelfY = layout.cabBottom - 44;
+    const y = Math.max(layout.cabTop + 90, bottomShelfY - row * rowSpacing);
+
+    return {
+      side: isLeftSide ? 'LEFT' : 'RIGHT',
+      row,
+      col,
+      x,
+      y
     };
   }
 
@@ -310,9 +352,10 @@ export class ClawEngine {
 
     for (const d of this.dolls) {
       const rel = (d.x - prevLayout.pitLeft) / oldSpan;
-      d.x = nextLayout.pitLeft + rel * newSpan;
-      d.y = nextLayout.pitFloorY - d.radiusY * (d.rowOffset || 0.9);
+      d.x = clamp(nextLayout.pitLeft + rel * newSpan, nextLayout.pitLeft + d.radius + 2, nextLayout.pitRight - d.radius - 2);
+      d.y = Math.min(d.y, nextLayout.pitFloorY - d.radiusY * 0.85);
     }
+    this._stepDollPhysics(0.016, 12);
   }
 
   reset() {
@@ -322,7 +365,7 @@ export class ClawEngine {
     this.attemptCount = 0;
     this.elapsedTime = 0;
     this.caughtDolls = [];
-    this.fallingDolls = [];
+    this.chuteDolls = [];
     this.particles = [];
     this.floatingTexts = [];
     this.pointerX = null;
@@ -341,6 +384,8 @@ export class ClawEngine {
       openFactor: 1.0,
       swingAngle: 0,
       heldDoll: null,
+      heldOffsetX: 0,
+      heldOffsetY: 56,
       grabSuccess: false,
       dropTriggeredMidway: false,
       willDropMidway: false,
@@ -349,7 +394,7 @@ export class ClawEngine {
       stateTimer: 0
     };
 
-    this._populatePit();
+    this._populatePit(22);
 
     if (this.ui) {
       this.ui.updateScores(0, 0, false);
@@ -357,37 +402,195 @@ export class ClawEngine {
     }
   }
 
-  _populatePit(count = 11) {
+  /**
+   * Spawns a dense variety of dolls (~28) and settles them via physics simulation
+   * so they fill roughly the lower 1/3 of the claw machine bin.
+   */
+  _populatePit(count = 28) {
     this.dolls = [];
     const layout = this.getLayout();
-    const usableW = Math.max(200, layout.pitRight - layout.pitLeft - 72);
-    const step = usableW / Math.max(1, count - 1);
+    const usableW = Math.max(160, layout.pitRight - layout.pitLeft - 56);
 
-    // Shuffle a wide assortment of small, medium, and large dolls
-    const pool = [...CLAW_DOLL_TYPES];
+    const pool = [...CLAW_DOLL_TYPES, ...CLAW_DOLL_TYPES, ...CLAW_DOLL_TYPES];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
+    const cols = 7;
     for (let i = 0; i < count; i++) {
       const spec = pool[i % pool.length];
-      const jitterX = (this.rng() - 0.5) * Math.min(22, step * 0.35);
-      const x = clamp(layout.pitLeft + 36 + i * step + jitterX, layout.pitLeft + spec.radiusX + 4, layout.pitRight - spec.radiusX - 4);
-      // Stagger foreground & background rows slightly for realistic arcade pile depth
-      const rowOffset = i % 2 === 0 ? 0.92 : 1.18;
-      const y = layout.pitFloorY - spec.radiusY * rowOffset;
+      const col = i % cols;
+      const layer = Math.floor(i / cols);
+      const stagger = (layer % 2) * (usableW / (cols * 2.2));
+      const baseX = layout.pitLeft + 28 + (col / (cols - 1)) * usableW + stagger + (this.rng() - 0.5) * 20;
+      const physicsR = (spec.radiusX + spec.radiusY) * 0.46;
+      const startY = layout.pitFloorY - physicsR - layer * 54 - this.rng() * 16;
+
       this.dolls.push({
         id: `${spec.id}_${i}_${Math.floor(this.rng() * 10000)}`,
         ...spec,
-        x,
-        y,
-        rowOffset,
-        tilt: (this.rng() - 0.5) * 0.22
+        radius: physicsR,
+        mass: (spec.radiusX * spec.radiusY) / 900,
+        x: clamp(baseX, layout.pitLeft + physicsR + 3, layout.pitRight - physicsR - 3),
+        y: startY,
+        vx: (this.rng() - 0.5) * 18,
+        vy: 0,
+        angle: (this.rng() - 0.5) * 0.25,
+        angularVel: 0
       });
     }
-    // Sort back-to-front so front row draws over back row
-    this.dolls.sort((a, b) => a.y - b.y);
+
+    // Settle pile stably using real physics warm-up
+    for (let s = 0; s < 85; s++) {
+      this._stepDollPhysics(0.016, 4);
+    }
+    for (const d of this.dolls) {
+      d.vx = 0;
+      d.vy = 0;
+      d.angularVel = 0;
+    }
+  }
+
+  /**
+   * Runs 2D rigid-circle stacking & bin-wall collision physics for all pit dolls.
+   */
+  _stepDollPhysics(dt, solverIterations = 4) {
+    const layout = this.getLayout();
+    const gravity = 980;
+    const airDamping = Math.max(0, 1 - dt * 1.4);
+
+    for (const d of this.dolls) {
+      if (d.radius == null) d.radius = ((d.radiusX || 30) + (d.radiusY || 30)) * 0.46;
+      if (d.mass == null) d.mass = Math.max(0.4, ((d.radiusX || 30) * (d.radiusY || 30)) / 900);
+      if (d.vx == null) d.vx = 0;
+      if (d.vy == null) d.vy = 0;
+      if (d.angle == null) d.angle = 0;
+      if (d.angularVel == null) d.angularVel = 0;
+      d.vy += gravity * dt;
+      d.vx *= airDamping;
+      d.vy *= airDamping;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.angle += d.angularVel * dt;
+      d.angularVel *= Math.max(0, 1 - dt * 4.5);
+    }
+
+    for (let iter = 0; iter < solverIterations; iter++) {
+      // 1. Doll-vs-Doll elastic separation & friction
+      for (let i = 0; i < this.dolls.length; i++) {
+        const a = this.dolls[i];
+        for (let j = i + 1; j < this.dolls.length; j++) {
+          const b = this.dolls[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.radius + b.radius;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq < minDist * minDist) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const overlap = minDist - dist;
+
+            const totalMass = a.mass + b.mass;
+            const ratioA = b.mass / totalMass;
+            const ratioB = a.mass / totalMass;
+
+            a.x -= nx * overlap * ratioA;
+            a.y -= ny * overlap * ratioA;
+            b.x += nx * overlap * ratioB;
+            b.y += ny * overlap * ratioB;
+
+            // Relative velocity along normal
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const velAlongNormal = rvx * nx + rvy * ny;
+            if (velAlongNormal < 0) {
+              const restitution = 0.16;
+              const jImp = (-(1 + restitution) * velAlongNormal) / (1 / a.mass + 1 / b.mass);
+              a.vx -= (jImp / a.mass) * nx;
+              a.vy -= (jImp / a.mass) * ny;
+              b.vx += (jImp / b.mass) * nx;
+              b.vy += (jImp / b.mass) * ny;
+
+              // Subtle rolling friction spin
+              const tx = -ny;
+              const ty = nx;
+              const tangentVel = rvx * tx + rvy * ty;
+              a.angularVel -= tangentVel * 0.008;
+              b.angularVel += tangentVel * 0.008;
+            }
+          }
+        }
+      }
+
+      // 2. Pit Walls, Floor, and Chute Divider boundaries
+      for (const d of this.dolls) {
+        const r = d.radius;
+        if (d.x - r < layout.pitLeft) {
+          d.x = layout.pitLeft + r;
+          if (d.vx < 0) d.vx *= -0.25;
+        } else if (d.x + r > layout.pitRight) {
+          d.x = layout.pitRight - r;
+          if (d.vx > 0) d.vx *= -0.25;
+        }
+
+        const floorStopY = layout.pitFloorY - d.radiusY * 0.85;
+        if (d.y > floorStopY) {
+          d.y = floorStopY;
+          if (d.vy > 0) d.vy *= -0.15;
+          d.vx *= 0.86; // ground friction
+          d.angularVel *= 0.8;
+        }
+      }
+    }
+  }
+
+  /**
+   * Computes current prong tip world coordinates based on claw center & openFactor.
+   */
+  getClawProngTips() {
+    const spreadRad = 0.24 + this.claw.openFactor * 0.60;
+    const armLen = 68;
+    const leftTipX = this.claw.x - Math.sin(spreadRad) * armLen * 0.88 - 8;
+    const leftTipY = this.claw.y + 18 + Math.cos(spreadRad) * armLen * 0.82;
+    const rightTipX = this.claw.x + Math.sin(spreadRad) * armLen * 0.88 + 8;
+    const rightTipY = this.claw.y + 18 + Math.cos(spreadRad) * armLen * 0.82;
+    return {
+      left: { x: leftTipX, y: leftTipY },
+      right: { x: rightTipX, y: rightTipY },
+      hub: { x: this.claw.x, y: this.claw.y + 10 }
+    };
+  }
+
+  /**
+   * Physical contact response between lowering claw prongs and dolls in the pit.
+   */
+  _applyClawProngCollisions() {
+    const tips = this.getClawProngTips();
+    const colliders = [tips.left, tips.right, tips.hub];
+    const prongR = 11;
+
+    for (const col of colliders) {
+      for (const d of this.dolls) {
+        const dx = d.x - col.x;
+        const dy = d.y - col.y;
+        const minDist = d.radius + prongR;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < minDist * minDist) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const pen = minDist - dist;
+          d.x += nx * pen * 0.45;
+          d.y += ny * pen * 0.45;
+          d.vx += nx * 75;
+          d.vy += Math.max(0, ny * 40);
+          d.angularVel += nx * 1.4;
+        }
+      }
+    }
   }
 
   start() {
@@ -415,7 +618,7 @@ export class ClawEngine {
     this.claw.willDropMidway = false;
     this.claw.dropTriggeredMidway = false;
     this.attemptCount++;
-    this._spawnFloatingText('⬇️ 하강!', this.claw.x, this.claw.y + 42, '#38bdf8', 1.1);
+    this._spawnFloatingText('⬇️ 집게 하강!', this.claw.x, this.claw.y + 52, '#38bdf8', 1.1);
     if (this.sound && typeof this.sound.playClawDrop === 'function') {
       this.sound.playClawDrop();
     }
@@ -436,22 +639,26 @@ export class ClawEngine {
 
     if (!head) return null;
     const rawMirrored = mirror ? 1.0 - head.x : head.x;
-    // Amplify head movement smoothly around center so slight head leans sweep full pit width
     return clamp(0.5 + (rawMirrored - 0.5) * 1.85, 0, 1);
   }
 
   _pickTargetDoll(clawX, clawY) {
     let bestDoll = null;
-    let bestCoverage = 0;
+    let bestScore = 0;
 
     for (const doll of this.dolls) {
       const cov = computeDollCoverage(clawX, clawY, doll);
-      if (cov > bestCoverage) {
-        bestCoverage = cov;
+      if (cov <= 0) continue;
+      // Favor upper reachable dolls when multiple overlap vertically
+      const heightBonus = 1 - clamp((doll.y - 250) / 600, 0, 0.35);
+      const weighted = cov * heightBonus;
+      if (weighted > bestScore) {
+        bestScore = weighted;
         bestDoll = doll;
       }
     }
 
+    const bestCoverage = bestDoll ? computeDollCoverage(clawX, clawY, bestDoll) : 0;
     return { doll: bestDoll, coverage: bestCoverage };
   }
 
@@ -462,7 +669,7 @@ export class ClawEngine {
     if (this.ui) {
       this.ui.updateLives(this.lives, this.maxLives);
     }
-    this._spawnFloatingText(msg, x, y, color, 1.18);
+    this._spawnFloatingText(msg, x, y, color, 1.15);
     if (this.sound && typeof this.sound.playClawSlip === 'function') {
       this.sound.playClawSlip();
     }
@@ -473,59 +680,72 @@ export class ClawEngine {
   }
 
   _resolveGrabAtBottom() {
-    const { doll, coverage } = this._pickTargetDoll(this.claw.x, this.claw.y + 18);
+    // Evaluate physical grip pocket around claw prongs
+    const { doll, coverage } = this._pickTargetDoll(this.claw.x, this.claw.y + 34);
 
     if (!doll || coverage < MIN_DOLL_COVERAGE) {
-      // Did not cover enough of any doll!
+      if (doll && coverage > 0.06) {
+        // Closing prongs push poorly aligned doll away via physics impulse
+        const pushDir = doll.x >= this.claw.x ? 1 : -1;
+        doll.vx += pushDir * 145;
+        doll.vy -= 45;
+        doll.angularVel += pushDir * 3.2;
+      }
       const tip =
         doll && coverage > 0.08
-          ? `😅 닿긴 했는데 부족! (${Math.round(coverage * 100)}% < ${Math.round(MIN_DOLL_COVERAGE * 100)}%)`
+          ? `😅 너무 얕게 닿았어요! (${Math.round(coverage * 100)}% < ${Math.round(MIN_DOLL_COVERAGE * 100)}%)`
           : '💨 허공을 집었어요!';
-      this._consumeLifeWithMessage(tip, this.claw.x, this.claw.y - 18, '#94a3b8');
+      this._consumeLifeWithMessage(tip, this.claw.x, this.claw.y - 22, '#94a3b8');
       this.claw.grabSuccess = false;
       this.clawState = ClawState.CARRY_UP;
       return;
     }
 
-    // Covered >= MIN_DOLL_COVERAGE! Now roll the 50% grab success probability
+    // Physical squeeze & 50% grab roll
     if (this.rng() < GRAB_SUCCESS_PROB) {
-      // Grabbed! Remove doll from pit and carry up
       const idx = this.dolls.indexOf(doll);
       if (idx !== -1) this.dolls.splice(idx, 1);
       this.claw.heldDoll = doll;
+      this.claw.heldOffsetX = clamp((doll.x - this.claw.x) * 0.35, -14, 14);
+      this.claw.heldOffsetY = Math.max(44, doll.radiusY * 0.95 + 22);
       this.claw.grabSuccess = true;
-      this._spawnBurst(doll.x, doll.y, doll.bodyColor, 10, 140);
-      this._spawnFloatingText('✊ 잡았다!!', this.claw.x, this.claw.y - 34, '#4ade80', 1.25);
+      this._spawnBurst(doll.x, doll.y, doll.bodyColor, 12, 160);
+      this._spawnFloatingText('✊ 꽉 잡았다!!', this.claw.x, this.claw.y - 34, '#4ade80', 1.25);
       if (this.sound && typeof this.sound.playClawGrab === 'function') {
         this.sound.playClawGrab();
       }
     } else {
-      // 50% miss: slipped right out of the claw prongs!
+      // 50% slip: physical squeeze forces the doll downwards/sideways out of rubber pads
       this.claw.grabSuccess = false;
-      doll.tilt = (this.rng() - 0.5) * 0.45;
-      this._consumeLifeWithMessage('💦 앗! 힘이 약해 미끄러졌다!', this.claw.x, this.claw.y - 28, '#fbbf24');
+      const slipDir = doll.x >= this.claw.x ? 1 : -1;
+      doll.vx += slipDir * 110;
+      doll.vy += 90;
+      doll.angularVel += slipDir * 3.8;
+      this._consumeLifeWithMessage('💦 앗! 집게에서 미끄러졌다!', this.claw.x, this.claw.y - 28, '#fbbf24');
     }
 
     this.clawState = ClawState.CARRY_UP;
   }
 
+  /**
+   * Releases held doll back into live pit physics simulation so it falls & collides naturally!
+   */
   _dropHeldDollIntoPit(isMidwayDrop = false) {
     const doll = this.claw.heldDoll;
     if (!doll) return;
     this.claw.heldDoll = null;
     const layout = this.getLayout();
-    const targetFloorY = layout.pitFloorY - doll.radiusY * (doll.rowOffset || 0.95);
-    const landedX = clamp(this.claw.x, layout.pitLeft + doll.radiusX + 4, layout.pitRight - doll.radiusX - 4);
 
-    this.fallingDolls.push({
-      doll,
-      x: this.claw.x,
-      y: this.claw.y + 38,
-      vx: isMidwayDrop ? (landedX - this.claw.x) * 1.4 : 0,
-      vy: 40,
-      targetFloorY,
-      toChute: false
-    });
+    doll.x = clamp(
+      this.claw.x + this.claw.heldOffsetX,
+      layout.pitLeft + doll.radius + 4,
+      layout.pitRight - doll.radius - 4
+    );
+    doll.y = this.claw.y + this.claw.heldOffsetY;
+    doll.vx = isMidwayDrop ? -55 : 0;
+    doll.vy = 60;
+    doll.angularVel = isMidwayDrop ? -3.2 : 0;
+    this.dolls.push(doll);
   }
 
   _releaseDollToChute() {
@@ -534,19 +754,21 @@ export class ClawEngine {
     this.claw.heldDoll = null;
     const layout = this.getLayout();
 
-    this.fallingDolls.push({
+    this.chuteDolls.push({
       doll,
       x: layout.chuteCenterX,
-      y: this.claw.y + 38,
+      y: this.claw.y + this.claw.heldOffsetY,
       vx: 0,
-      vy: 80,
-      targetFloorY: layout.cabBottom + 40,
-      toChute: true
+      vy: 90,
+      angle: doll.angle || 0,
+      angularVel: 1.5,
+      targetBottomY: layout.cabBottom + 24
     });
   }
 
   _awardCaughtDoll(doll) {
     this.caughtCount++;
+    doll.caughtAnim = 1.0;
     this.caughtDolls.push(doll);
     this.score += doll.points;
     this.onScore(this.score);
@@ -555,21 +777,23 @@ export class ClawEngine {
     }
 
     const layout = this.getLayout();
+    const slot = this.getShelfSlotPosition(this.caughtDolls.length - 1, layout);
     this._spawnBurst(layout.chuteCenterX, layout.pitFloorY - 40, doll.bodyColor, 18, 220);
+    this._spawnBurst(slot.x, slot.y, '#fde047', 12, 140);
     this._spawnFloatingText(
-      `🎉 ${doll.name} 뽑기 성공! +${doll.points}`,
-      layout.chuteCenterX + 80,
-      layout.pitFloorY - 90,
+      `🎉 ${doll.name} 획득! +${doll.points}`,
+      layout.chuteCenterX + 75,
+      layout.pitFloorY - 95,
       '#fde047',
-      1.35
+      1.3
     );
     if (this.sound && typeof this.sound.playClawWin === 'function') {
       this.sound.playClawWin();
     }
 
-    if (this.dolls.length <= 4) {
-      this._populatePit(11);
-      this._spawnFloatingText('🧸 새 인형 보충 완료!', this.width * 0.55, layout.railY + 95, '#38bdf8', 1.15);
+    if (this.dolls.length <= 12) {
+      this._populatePit(22);
+      this._spawnFloatingText('🧸 인형 가득 보충!', this.width * 0.5, layout.railY + 95, '#38bdf8', 1.15);
     }
   }
 
@@ -593,7 +817,7 @@ export class ClawEngine {
   _spawnFloatingText(text, x, y, color = '#fde047', scale = 1.0) {
     this.floatingTexts.push({
       text,
-      x: clamp(x, 120, Math.max(140, this.width - 120)),
+      x: clamp(x, 140, Math.max(160, this.width - 140)),
       y,
       color,
       scale,
@@ -604,6 +828,12 @@ export class ClawEngine {
 
   _updateEffects(dt) {
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+
+    for (const cd of this.caughtDolls) {
+      if (cd.caughtAnim > 0) {
+        cd.caughtAnim = Math.max(0, cd.caughtAnim - dt * 2.5);
+      }
+    }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -621,29 +851,21 @@ export class ClawEngine {
       if (ft.life <= 0) this.floatingTexts.splice(i, 1);
     }
 
-    const layout = this.getLayout();
-    for (let i = this.fallingDolls.length - 1; i >= 0; i--) {
-      const fd = this.fallingDolls[i];
-      fd.vy += 980 * dt;
-      fd.x += fd.vx * dt;
-      fd.y += fd.vy * dt;
+    for (let i = this.chuteDolls.length - 1; i >= 0; i--) {
+      const cd = this.chuteDolls[i];
+      cd.vy += 980 * dt;
+      cd.y += cd.vy * dt;
+      cd.angle += cd.angularVel * dt;
 
-      if (fd.y >= fd.targetFloorY) {
-        if (fd.toChute) {
-          this._awardCaughtDoll(fd.doll);
-        } else {
-          fd.doll.x = clamp(fd.x, layout.pitLeft + fd.doll.radiusX + 4, layout.pitRight - fd.doll.radiusX - 4);
-          fd.doll.y = fd.targetFloorY;
-          this.dolls.push(fd.doll);
-          this.dolls.sort((a, b) => a.y - b.y);
-        }
-        this.fallingDolls.splice(i, 1);
+      if (cd.y >= cd.targetBottomY) {
+        this._awardCaughtDoll(cd.doll);
+        this.chuteDolls.splice(i, 1);
       }
     }
   }
 
   update(dt, currentTime, poses = null, fallbackHeadPose = null, mirror = true) {
-    const safeDt = clamp(dt || 0, 0, 0.1);
+    const safeDt = clamp(dt || 0, 0, 0.05);
     this._updateEffects(safeDt);
 
     if (this.state !== 'PLAYING') return;
@@ -651,7 +873,10 @@ export class ClawEngine {
     this.elapsedTime += safeDt;
     const layout = this.getLayout();
 
-    // Update arm-spread detector regardless of sub-state so player sees meter & arm reset
+    // Continuously step 2D rigid-circle pit physics so dolls settle & tumble when disturbed
+    this._stepDollPhysics(safeDt, 4);
+
+    // Arm spread detector
     const lm = poses && poses.length > 0 ? poses[0] : null;
     const armCheck = checkArmsSpread(lm);
     this.armSpreadRatio = armCheck.ratio;
@@ -660,14 +885,13 @@ export class ClawEngine {
       this.armDropArmed = true;
     }
 
-    // State machine
     if (this.clawState === ClawState.AIMING) {
       this.claw.y = layout.clawHomeY;
       this.claw.openFactor = Math.min(1, this.claw.openFactor + safeDt * 4);
 
       const headNormX = this._extractHeadNormX(poses, fallbackHeadPose, mirror);
       if (headNormX != null) {
-        this.claw.targetX = layout.pitLeft + 24 + headNormX * Math.max(40, layout.pitRight - layout.pitLeft - 48);
+        this.claw.targetX = layout.pitLeft + 22 + headNormX * Math.max(40, layout.pitRight - layout.pitLeft - 44);
       } else if (this.pointerX != null) {
         this.claw.targetX = this.pointerX;
       }
@@ -675,9 +899,8 @@ export class ClawEngine {
       const prevX = this.claw.x;
       this.claw.x += (this.claw.targetX - this.claw.x) * Math.min(1, safeDt * 12);
       const vx = (this.claw.x - prevX) / Math.max(0.001, safeDt);
-      this.claw.swingAngle = clamp(-vx * 0.0005, -0.22, 0.22);
+      this.claw.swingAngle = clamp(-vx * 0.00055, -0.22, 0.22);
 
-      // Spread arms wide -> trigger drop!
       if (armCheck.spread && this.armDropArmed) {
         this.armSpreadHold += safeDt;
         if (this.armSpreadHold >= 0.14) {
@@ -688,15 +911,18 @@ export class ClawEngine {
       }
     } else if (this.clawState === ClawState.DESCENDING) {
       this.claw.swingAngle *= Math.max(0, 1 - safeDt * 8);
-      const descentSpeed = 310;
+      const descentSpeed = 300;
       this.claw.y += descentSpeed * safeDt;
 
-      // Determine landing depth: hit top/center of aligned doll or pit floor
-      let targetStopY = layout.pitFloorY - 24;
+      // Apply live physical prong-doll nudging while lowering
+      this._applyClawProngCollisions();
+
+      // Stop at top/waist of the highest doll centered below claw or pit floor
+      let targetStopY = layout.pitFloorY - 46;
       for (const d of this.dolls) {
-        if (Math.abs(this.claw.x - d.x) <= d.radiusX + CLAW_GRIP_HALF_WIDTH * 0.8) {
-          const touchStop = Math.min(targetStopY, d.y + 4);
-          if (touchStop < targetStopY) targetStopY = touchStop;
+        if (Math.abs(this.claw.x - d.x) <= d.radiusX + CLAW_GRIP_HALF_WIDTH * 0.65) {
+          const grabStop = clamp(d.y - d.radiusY * 0.55 - 12, layout.clawHomeY + 40, layout.pitFloorY - 46);
+          if (grabStop < targetStopY) targetStopY = grabStop;
         }
       }
 
@@ -707,33 +933,35 @@ export class ClawEngine {
       }
     } else if (this.clawState === ClawState.GRABBING) {
       this.claw.stateTimer += safeDt;
-      this.claw.openFactor = Math.max(0.18, 1.0 - (this.claw.stateTimer / 0.34) * 0.82);
-      if (this.claw.stateTimer >= 0.34) {
+      this.claw.openFactor = Math.max(0.16, 1.0 - (this.claw.stateTimer / 0.36) * 0.84);
+      if (this.claw.stateTimer >= 0.36) {
         this._resolveGrabAtBottom();
       }
     } else if (this.clawState === ClawState.CARRY_UP) {
-      const ascendSpeed = 240;
+      const ascendSpeed = 235;
       this.claw.y -= ascendSpeed * safeDt;
+      if (this.claw.heldDoll) {
+        this.claw.swingAngle = Math.sin(this.elapsedTime * 8) * 0.05;
+      }
       if (this.claw.y <= layout.clawHomeY) {
         this.claw.y = layout.clawHomeY;
         if (this.claw.heldDoll) {
           this.clawState = ClawState.CARRY_MOVE;
           this.claw.moveStartX = this.claw.x;
           this.claw.dropTriggeredMidway = false;
-          // 30% chance to drop during horizontal carry move!
+          // 30% chance to drop while carrying over the pit toward chute
           this.claw.willDropMidway = this.rng() < MID_MOVE_DROP_PROB;
-          this.claw.midDropProgress = 0.25 + this.rng() * 0.45;
+          this.claw.midDropProgress = 0.15 + this.rng() * 0.45;
         } else {
           this.clawState = ClawState.RETURNING;
           this.claw.stateTimer = 0;
         }
       }
     } else if (this.clawState === ClawState.CARRY_MOVE) {
-      const moveSpeed = 235;
+      const moveSpeed = 215;
       const distTotal = Math.max(1, this.claw.moveStartX - layout.chuteCenterX);
-      const dx = -moveSpeed * safeDt;
-      this.claw.x = Math.max(layout.chuteCenterX, this.claw.x + dx);
-      this.claw.swingAngle = 0.14 + Math.sin(this.elapsedTime * 16) * (this.claw.willDropMidway ? 0.09 : 0.02);
+      this.claw.x = Math.max(layout.chuteCenterX, this.claw.x - moveSpeed * safeDt);
+      this.claw.swingAngle = 0.14 + Math.sin(this.elapsedTime * 16) * (this.claw.willDropMidway ? 0.10 : 0.025);
 
       const progress = clamp((this.claw.moveStartX - this.claw.x) / distTotal, 0, 1);
 
@@ -744,9 +972,9 @@ export class ClawEngine {
         progress >= this.claw.midDropProgress
       ) {
         this.claw.dropTriggeredMidway = true;
-        this.claw.openFactor = 0.72;
+        this.claw.openFactor = 0.78;
         this._dropHeldDollIntoPit(true);
-        this._consumeLifeWithMessage('😱 으악! 옮기다 놓쳤다!', this.claw.x, this.claw.y + 68, '#fb7185');
+        this._consumeLifeWithMessage('😱 으악! 옮기다 놓쳤다!', this.claw.x, this.claw.y + 72, '#fb7185');
       }
 
       if (this.claw.x <= layout.chuteCenterX + 1) {
@@ -770,7 +998,7 @@ export class ClawEngine {
       }
     } else if (this.clawState === ClawState.RETURNING) {
       const homeCenterX = (layout.pitLeft + layout.pitRight) * 0.5;
-      const step = 360 * safeDt;
+      const step = 340 * safeDt;
       if (Math.abs(homeCenterX - this.claw.x) <= step) {
         this.claw.x = homeCenterX;
         this.claw.targetX = homeCenterX;
@@ -798,20 +1026,23 @@ export class ClawEngine {
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
 
-    // 1. Arcade Cabinet Backdrop
+    // 1. Left & Right Side Margin Trophy Shelves (caught dolls displayed cleanly!)
+    this._renderMarginShelves(ctx, layout);
+
+    // 2. Centered Compact Arcade Cabinet Backdrop
     this._renderCabinet(ctx, w, h, layout);
 
-    // 2. Vertical Drop Aim Guide Line while AIMING
+    // 3. Vertical Aim Guide Line while AIMING
     if (this.clawState === ClawState.AIMING) {
-      const { doll, coverage } = this._pickTargetDoll(this.claw.x, layout.pitFloorY);
+      const { doll, coverage } = this._pickTargetDoll(this.claw.x, layout.pitFloorY - 40);
       const hasGoodCoverage = doll && coverage >= MIN_DOLL_COVERAGE;
       ctx.save();
       ctx.setLineDash([7, 7]);
       ctx.lineWidth = hasGoodCoverage ? 3 : 2;
       ctx.strokeStyle = hasGoodCoverage ? 'rgba(74, 222, 128, 0.85)' : 'rgba(248, 250, 252, 0.35)';
       ctx.beginPath();
-      ctx.moveTo(this.claw.x, this.claw.y + 38);
-      ctx.lineTo(this.claw.x, layout.pitFloorY - 12);
+      ctx.moveTo(this.claw.x, this.claw.y + 62);
+      ctx.lineTo(this.claw.x, layout.pitFloorY - 10);
       ctx.stroke();
 
       if (doll && coverage > 0.05) {
@@ -819,38 +1050,46 @@ export class ClawEngine {
         ctx.font = '800 13px system-ui, sans-serif';
         ctx.textAlign = 'center';
         const pct = Math.round(coverage * 100);
-        const label = hasGoodCoverage ? `✅ 포획 범위 ${pct}% (50% 확률!)` : `⚠️ 접촉 ${pct}% (55% 이상 필요)`;
+        const label = hasGoodCoverage ? `✅ 포획 ${pct}% (50% 성공!)` : `⚠️ 접촉 ${pct}% (55% 이상 필요)`;
         ctx.fillStyle = hasGoodCoverage ? '#4ade80' : '#fbbf24';
         ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
         ctx.lineWidth = 3.5;
-        ctx.strokeText(label, this.claw.x, this.claw.y + 72);
-        ctx.fillText(label, this.claw.x, this.claw.y + 72);
+        ctx.strokeText(label, this.claw.x, this.claw.y + 88);
+        ctx.fillText(label, this.claw.x, this.claw.y + 88);
       }
       ctx.restore();
     }
 
-    // 3. Dolls in Pit
-    for (const doll of this.dolls) {
-      this._renderDoll(ctx, doll, doll.x, doll.y, doll.tilt || 0);
+    // 4. Dolls in Pit (sorted back-to-front by Y)
+    const sortedDolls = [...this.dolls].sort((a, b) => a.y - b.y);
+    for (const doll of sortedDolls) {
+      this._renderDoll(ctx, doll, doll.x, doll.y, doll.angle || 0, 1.0);
     }
 
-    // 4. Held Doll on Claw
+    // 5. Held Doll suspended inside claw grip
     if (this.claw.heldDoll) {
-      this._renderDoll(ctx, this.claw.heldDoll, this.claw.x, this.claw.y + 42, this.claw.swingAngle * 1.4);
+      this._renderDoll(
+        ctx,
+        this.claw.heldDoll,
+        this.claw.x + this.claw.heldOffsetX,
+        this.claw.y + this.claw.heldOffsetY,
+        this.claw.swingAngle * 1.3,
+        1.0
+      );
     }
 
-    // 5. Falling Dolls (midway drop or chute drop)
-    for (const fd of this.fallingDolls) {
-      this._renderDoll(ctx, fd.doll, fd.x, fd.y, fd.toChute ? 0.1 : -0.2);
+    // 6. Dolls dropping down the prize chute
+    for (const cd of this.chuteDolls) {
+      this._renderDoll(ctx, cd.doll, cd.x, cd.y, cd.angle, 1.0);
     }
 
-    // 6. Overhead Rail & 3-Prong Mechanical Claw
+    // 7. Large Detailed Mechanical 3-Prong Claw Assembly
     this._renderClawAssembly(ctx, layout);
 
-    // 7. Front Chute Glass Rim + Pit Trim (renders slightly over doll feet for depth)
+    // 8. Chute glass partition wall & front glass highlight
     this._renderFrontTrim(ctx, layout);
 
-    // 8. Particles & Floating Popups
+    // 9. Particles & Floating Popups
     for (const p of this.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -864,7 +1103,7 @@ export class ClawEngine {
     for (const ft of this.floatingTexts) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-      ctx.font = `900 ${Math.round(21 * ft.scale)}px system-ui, sans-serif`;
+      ctx.font = `900 ${Math.round(20 * ft.scale)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
@@ -874,14 +1113,56 @@ export class ClawEngine {
       ctx.restore();
     }
 
-    // 9. Bottom HUD: Arm Spread Meter + Collected Dolls Count
+    // 10. Bottom HUD
     this._renderHUD(ctx, w, h, layout);
 
     ctx.restore();
   }
 
+  _renderMarginShelves(ctx, layout) {
+    ctx.save();
+    // Draw subtle shelf backboards on Left & Right margins
+    const drawSideShelfPanel = (leftX, width, title) => {
+      if (width < 90) return;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.strokeStyle = 'rgba(244, 114, 182, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(leftX, layout.cabTop + 60, width, layout.cabBottom - layout.cabTop - 75, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '800 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(title, leftX + width * 0.5, layout.cabTop + 86);
+
+      // Horizontal display ledge bars
+      for (let r = 0; r < 5; r++) {
+        const ledgeY = layout.cabBottom - 16 - r * 88;
+        if (ledgeY < layout.cabTop + 110) break;
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.25)';
+        ctx.beginPath();
+        ctx.roundRect(leftX + 12, ledgeY, width - 24, 6, 3);
+        ctx.fill();
+      }
+    };
+
+    drawSideShelfPanel(16, layout.leftMarginRight - 16, '🧸 획득 컬렉션 (L)');
+    drawSideShelfPanel(layout.rightMarginLeft, this.width - layout.rightMarginLeft - 16, '🧸 획득 컬렉션 (R)');
+
+    // Render each caught doll nicely on its alternating Left/Right shelf slot
+    this.caughtDolls.forEach((doll, idx) => {
+      const slot = this.getShelfSlotPosition(idx, layout);
+      const pop = doll.caughtAnim ? 1 + Math.sin(doll.caughtAnim * Math.PI) * 0.32 : 1;
+      const scale = 0.72 * pop;
+      this._renderDoll(ctx, doll, slot.x, slot.y, 0, scale);
+    });
+
+    ctx.restore();
+  }
+
   _renderCabinet(ctx, w, h, layout) {
-    // Semi-transparent arcade cabinet backdrop so subtle webcam silhouette remains visible
     const bgGrad = ctx.createLinearGradient(0, layout.cabTop, 0, layout.cabBottom);
     bgGrad.addColorStop(0, 'rgba(30, 27, 75, 0.72)');
     bgGrad.addColorStop(0.55, 'rgba(49, 46, 129, 0.62)');
@@ -892,15 +1173,15 @@ export class ClawEngine {
     ctx.strokeStyle = '#f472b6';
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.roundRect(layout.cabLeft, layout.cabTop, layout.cabRight - layout.cabLeft, layout.cabBottom - layout.cabTop, 22);
+    ctx.roundRect(layout.cabLeft, layout.cabTop, layout.cabWidth, layout.cabBottom - layout.cabTop, 22);
     ctx.fill();
     ctx.stroke();
 
-    // Neon inner marquee lights along top rail
-    const dotCount = 14;
-    const span = layout.cabRight - layout.cabLeft - 48;
+    // Marquee bulbs
+    const dotCount = 10;
+    const span = layout.cabWidth - 44;
     for (let i = 0; i <= dotCount; i++) {
-      const lx = layout.cabLeft + 24 + (span * i) / dotCount;
+      const lx = layout.cabLeft + 22 + (span * i) / dotCount;
       const ly = layout.cabTop + 18;
       const on = (i + Math.floor(this.elapsedTime * 4)) % 2 === 0;
       ctx.fillStyle = on ? '#fde047' : '#f472b6';
@@ -909,113 +1190,209 @@ export class ClawEngine {
       ctx.fill();
     }
 
-    // Prize Chute (Drop Zone) on the left side
-    const chuteLeft = layout.cabLeft + 14;
-    const chuteTop = layout.pitFloorY - 92;
+    // Left Prize Chute Drop Box
+    const chuteLeft = layout.cabLeft + 10;
+    const chuteTop = layout.dividerTopY;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(chuteLeft, chuteTop, layout.chuteWidth - 8, layout.cabBottom - chuteTop - 16, 14);
+    ctx.roundRect(chuteLeft, chuteTop, layout.chuteWidth - 6, layout.cabBottom - chuteTop - 12, 12);
     ctx.fill();
     ctx.stroke();
 
-    ctx.font = '900 15px system-ui, sans-serif';
+    ctx.font = '900 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText('🎁 PRIZE OUT', layout.chuteCenterX, chuteTop + 26);
+    ctx.fillText('🎁 EXIT', layout.chuteCenterX, chuteTop + 22);
 
-    // Pit floor surface
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.22)';
+    // Pit Floor Cushion
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.24)';
     ctx.beginPath();
-    ctx.roundRect(layout.pitLeft - 6, layout.pitFloorY - 8, layout.pitRight - layout.pitLeft + 12, 34, 10);
+    ctx.roundRect(layout.pitLeft - 4, layout.pitFloorY - 8, layout.pitRight - layout.pitLeft + 8, 28, 10);
     ctx.fill();
     ctx.restore();
   }
 
+  /**
+   * Renders an enlarged, high-detail articulated 3-prong mechanical claw.
+   */
   _renderClawAssembly(ctx, layout) {
     ctx.save();
-    // Horizontal rail bar
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
+
+    // Twin overhead steel rail bars
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(layout.cabLeft + 16, layout.railY);
-    ctx.lineTo(layout.cabRight - 16, layout.railY);
+    ctx.moveTo(layout.cabLeft + 14, layout.railY - 5);
+    ctx.lineTo(layout.cabRight - 14, layout.railY - 5);
     ctx.stroke();
 
-    // Moving gantry trolley on rail
-    ctx.fillStyle = '#f43f5e';
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(layout.cabLeft + 14, layout.railY + 3);
+    ctx.lineTo(layout.cabRight - 14, layout.railY + 3);
+    ctx.stroke();
+
+    // Heavy motorized gantry trolley
+    ctx.fillStyle = '#e11d48';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(this.claw.x - 28, layout.railY - 14, 56, 26, 8);
+    ctx.roundRect(this.claw.x - 38, layout.railY - 16, 76, 30, 9);
     ctx.fill();
     ctx.stroke();
 
-    // Vertical cable from trolley down to claw head
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 4;
+    // Trolley pulley bolts
+    [-20, 20].forEach((bx) => {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(this.claw.x + bx, layout.railY - 1, 5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Braided Steel Cable + coiled cord accent
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 5.5;
     ctx.beginPath();
-    ctx.moveTo(this.claw.x, layout.railY + 12);
-    ctx.lineTo(this.claw.x, this.claw.y - 10);
+    ctx.moveTo(this.claw.x, layout.railY + 14);
+    ctx.lineTo(this.claw.x, this.claw.y - 26);
     ctx.stroke();
 
-    // Claw Head + Articulated Prongs
+    // Transform into swinging claw local frame
     ctx.translate(this.claw.x, this.claw.y);
     ctx.rotate(this.claw.swingAngle);
 
-    // Metallic hub
+    // Hydraulic Cylinder Tower & Spring Collar
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-14, -34, 28, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Piston status LED strip
+    const isWorking = this.clawState !== ClawState.AIMING;
+    ctx.fillStyle = this.claw.heldDoll ? '#4ade80' : isWorking ? '#f472b6' : '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(-9, -29, 18, 6, 3);
+    ctx.fill();
+
+    // Upper linkage bell dome
     ctx.fillStyle = '#facc15';
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.roundRect(-24, -14, 48, 22, 9);
     ctx.fill();
     ctx.stroke();
 
-    // Left & Right articulated claw prongs
-    const spreadRad = 0.26 + this.claw.openFactor * 0.58;
+    // Background 3rd depth prong (for 3-claw arcade depth)
+    const spreadRad = 0.24 + this.claw.openFactor * 0.60;
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, 32 + (1 - this.claw.openFactor) * 14);
+    ctx.lineTo(0, 56);
+    ctx.stroke();
+
+    // Enlarged Left & Right Articulated Double-Link Hydraulic Prongs
     [-1, 1].forEach((side) => {
       ctx.save();
+      ctx.translate(side * 16, 4);
       ctx.rotate(side * spreadRad);
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 6;
+
+      // Upper actuator strut (red mechanical bar)
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 7;
       ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(side * 6, 4);
-      ctx.lineTo(side * 26, 26);
-      ctx.lineTo(side * 10, 48);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(side * 24, 26);
       ctx.stroke();
 
-      // Tip pad
-      ctx.fillStyle = '#f43f5e';
+      // Chrome outer claw blade + elbow joint + inward curved tip
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 8.5;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.arc(side * 10, 48, 4.5, 0, Math.PI * 2);
+      ctx.moveTo(side * 2, 2);
+      ctx.lineTo(side * 30, 32);
+      ctx.lineTo(side * 10, 68);
+      ctx.stroke();
+
+      // Inner dark outline for metallic depth
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Elbow pivot rivet
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(side * 30, 32, 6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+
+      // Rubber grip teeth pads along lower inner blade
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.arc(side * 19, 51, 4.5, 0, Math.PI * 2);
+      ctx.arc(side * 10, 68, 6, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
     });
+
+    // Central Mechanical Gear Hub
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 4, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 4, 5.5, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
 
   _renderFrontTrim(ctx, layout) {
     ctx.save();
-    // Diagonal subtle glass reflection streak
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.lineWidth = 28;
+    // Acrylic chute divider glass edge
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(layout.cabLeft + 140, layout.cabTop + 20);
-    ctx.lineTo(layout.cabLeft + 320, layout.cabBottom - 20);
+    ctx.moveTo(layout.dividerX, layout.dividerTopY);
+    ctx.lineTo(layout.dividerX, layout.cabBottom - 12);
+    ctx.stroke();
+
+    // Subtle glass reflection streak
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.moveTo(layout.cabLeft + 80, layout.cabTop + 20);
+    ctx.lineTo(layout.cabLeft + 210, layout.cabBottom - 20);
     ctx.stroke();
     ctx.restore();
   }
 
-  _renderDoll(ctx, doll, x, y, tilt = 0) {
+  _renderDoll(ctx, doll, x, y, tilt = 0, scale = 1.0) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tilt);
+    if (scale !== 1.0) ctx.scale(scale, scale);
 
     const rx = doll.radiusX;
     const ry = doll.radiusY;
@@ -1026,7 +1403,7 @@ export class ClawEngine {
     ctx.ellipse(0, ry * 0.85, rx * 0.85, ry * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Distinct ears/horns/tentacles silhouette per doll kind
+    // Distinct silhouette ears/horns/tentacles per doll kind
     if (doll.kind === 'BUNNY') {
       [-1, 1].forEach((side) => {
         ctx.fillStyle = doll.bodyColor;
@@ -1061,7 +1438,6 @@ export class ClawEngine {
         ctx.stroke();
       });
     } else if (doll.kind === 'UNICORN') {
-      // Golden unicorn horn
       ctx.fillStyle = '#fde047';
       ctx.strokeStyle = '#ca8a04';
       ctx.lineWidth = 2.5;
@@ -1083,7 +1459,6 @@ export class ClawEngine {
         ctx.stroke();
       });
     } else if (doll.kind === 'DINO') {
-      // Back spikes
       ctx.fillStyle = '#facc15';
       for (let k = -1; k <= 1; k++) {
         ctx.beginPath();
@@ -1154,10 +1529,10 @@ export class ClawEngine {
       ctx.stroke();
     }
 
-    // Points tag pill below/over feet so player knows reward size
+    // Points badge pill
     ctx.font = '900 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
     ctx.beginPath();
     ctx.roundRect(-22, ry * 0.52, 44, 16, 6);
     ctx.fill();
@@ -1169,10 +1544,9 @@ export class ClawEngine {
 
   _renderHUD(ctx, w, h, layout) {
     ctx.save();
-    // Arm Spread Trigger Bar (Bottom Left)
-    const barW = 200;
+    const barW = 175;
     const barH = 14;
-    const barX = layout.cabLeft + 18;
+    const barX = layout.cabLeft + 14;
     const barY = h - 22;
 
     const progress = clamp((this.armSpreadRatio - 1.2) / (2.15 - 1.2), 0, 1);
@@ -1192,19 +1566,18 @@ export class ClawEngine {
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
     const statusTxt =
       this.clawState === ClawState.AIMING
-        ? '🙂 머리: 좌우 이동 · 🙌 양팔 벌리기(클릭/Space): 하강!'
-        : '🏗️ 집게 작동 중... (잡기 50% · 이동 낙하 30%)';
-    ctx.strokeText(statusTxt, barX + barW + 14, barY + 12);
+        ? '🙂 머리: 좌우 이동 · 🙌 양팔 벌리기: 하강!'
+        : '🏗️ 물리 집게 작동 중... (50% 잡기 · 30% 낙하)';
+    ctx.strokeText(statusTxt, barX + barW + 12, barY + 12);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(statusTxt, barX + barW + 14, barY + 12);
+    ctx.fillText(statusTxt, barX + barW + 12, barY + 12);
 
-    // Collected dolls counter bottom right
     ctx.textAlign = 'right';
-    ctx.font = '900 16px system-ui, sans-serif';
+    ctx.font = '900 15px system-ui, sans-serif';
     const rightTxt = `🧸 획득 ${this.caughtCount}`;
-    ctx.strokeText(rightTxt, layout.cabRight - 16, barY + 12);
+    ctx.strokeText(rightTxt, layout.cabRight - 14, barY + 12);
     ctx.fillStyle = '#fde047';
-    ctx.fillText(rightTxt, layout.cabRight - 16, barY + 12);
+    ctx.fillText(rightTxt, layout.cabRight - 14, barY + 12);
 
     ctx.restore();
   }
