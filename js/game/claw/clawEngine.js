@@ -26,7 +26,7 @@ export const ClawState = {
   RETURNING: 'RETURNING'
 };
 
-export const GRAB_SUCCESS_PROB = 0.5;
+export const GRAB_SUCCESS_PROB = 0.7;
 export const MID_MOVE_DROP_PROB = 0.3;
 export const MIN_DOLL_COVERAGE = 0.55;
 export const CLAW_GRIP_HALF_WIDTH = 58;
@@ -153,6 +153,39 @@ export const CLAW_DOLL_TYPES = [
     bodyColor: '#e879f9',
     accentColor: '#fde047',
     cheekColor: '#f43f5e'
+  },
+  {
+    id: 'FUGGLER_MONSTER',
+    name: '퍼글러 몬스터',
+    kind: 'FUGGLER',
+    radiusX: 38,
+    radiusY: 38,
+    points: 350,
+    bodyColor: '#7c3aed',
+    accentColor: '#ddd6fe',
+    cheekColor: '#f472b6'
+  },
+  {
+    id: 'MONCHHICHI',
+    name: '복실 몬치치',
+    kind: 'MONCHHICHI',
+    radiusX: 31,
+    radiusY: 37,
+    points: 260,
+    bodyColor: '#92400e',
+    accentColor: '#fed7aa',
+    cheekColor: '#fb7185'
+  },
+  {
+    id: 'USAHANA',
+    name: '알록 우사하나',
+    kind: 'USAHANA',
+    radiusX: 30,
+    radiusY: 42,
+    points: 310,
+    bodyColor: '#ffffff',
+    accentColor: '#fef08a',
+    cheekColor: '#f472b6'
   }
 ];
 
@@ -415,7 +448,7 @@ export class ClawEngine {
       stateTimer: 0
     };
 
-    this._populatePit(22);
+    this._populatePit(20);
 
     if (this.ui) {
       this.ui.updateScores(0, 0, false);
@@ -468,11 +501,15 @@ export class ClawEngine {
     const layout = this.getLayout();
     const usableW = Math.max(160, layout.pitRight - layout.pitLeft - 56);
 
-    const pool = [...CLAW_DOLL_TYPES, ...CLAW_DOLL_TYPES, ...CLAW_DOLL_TYPES];
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
+    const shuffle = (arr) => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    };
+    // Guarantee every single doll style (including Fuggler, Monchhichi, Usahana) appears in the pit!
+    const pool = [...shuffle([...CLAW_DOLL_TYPES]), ...shuffle([...CLAW_DOLL_TYPES])];
 
     const cols = 7;
     for (let i = 0; i < count; i++) {
@@ -1037,7 +1074,7 @@ export class ClawEngine {
     }
 
     if (this.dolls.length <= 10) {
-      this._populatePit(22);
+      this._populatePit(20);
       this._spawnFloatingText('🧸 인형 가득 보충!', this.width * 0.5, layout.railY + 95, '#38bdf8', 1.15);
     }
   }
@@ -1144,7 +1181,9 @@ export class ClawEngine {
       const prevX = this.claw.x;
       this.claw.x += (this.claw.targetX - this.claw.x) * Math.min(1, safeDt * 12);
       const vx = (this.claw.x - prevX) / Math.max(0.001, safeDt);
-      this.claw.swingAngle = clamp(-vx * 0.00055, -0.22, 0.22);
+      // Top crane drives horizontal motion: moving LEFT (vx < 0) trails claw RIGHT (swingAngle < 0)!
+      const targetSwing = clamp(vx * 0.0007, -0.26, 0.26);
+      this.claw.swingAngle += (targetSwing - this.claw.swingAngle) * Math.min(1, safeDt * 12);
 
       if (armCheck.spread && this.armDropArmed) {
         this.armSpreadHold += safeDt;
@@ -1205,7 +1244,8 @@ export class ClawEngine {
       const moveSpeed = 220;
       const distTotal = Math.max(1, this.claw.moveStartX - layout.chuteCenterX);
       this.claw.x = Math.max(layout.chuteCenterX, this.claw.x - moveSpeed * safeDt);
-      this.claw.swingAngle = 0.14 + Math.sin(this.elapsedTime * 16) * (this.claw.willDropMidway ? 0.10 : 0.025);
+      // Moving LEFT toward exit chute: top trolley leads left so suspended claw leans RIGHT (negative swingAngle)!
+      this.claw.swingAngle = -0.18 + Math.sin(this.elapsedTime * 15) * (this.claw.willDropMidway ? 0.10 : 0.03);
 
       const progress = clamp((this.claw.moveStartX - this.claw.x) / distTotal, 0, 1);
 
@@ -1252,7 +1292,10 @@ export class ClawEngine {
           this.clawState = ClawState.AIMING;
         }
       } else {
-        this.claw.x += Math.sign(homeCenterX - this.claw.x) * step;
+        const retDir = Math.sign(homeCenterX - this.claw.x);
+        this.claw.x += retDir * step;
+        // Moving right trails claw left (+swingAngle); moving left trails claw right (-swingAngle)
+        this.claw.swingAngle += (retDir * 0.15 - this.claw.swingAngle) * Math.min(1, safeDt * 10);
         this.claw.openFactor = Math.min(1.0, this.claw.openFactor + safeDt * 3);
       }
     }
@@ -1323,7 +1366,7 @@ export class ClawEngine {
         ctx.font = '800 13px system-ui, sans-serif';
         ctx.textAlign = 'center';
         const pct = Math.round(coverage * 100);
-        const label = hasGoodCoverage ? `✅ 포획 ${pct}% (50% 성공!)` : `⚠️ 접촉 ${pct}% (55% 이상 필요)`;
+        const label = hasGoodCoverage ? `✅ 포획 ${pct}% (70% 성공!)` : `⚠️ 접촉 ${pct}% (55% 이상 필요)`;
         ctx.fillStyle = hasGoodCoverage ? '#4ade80' : '#fbbf24';
         ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
         ctx.lineWidth = 3.5;
@@ -1504,28 +1547,37 @@ export class ClawEngine {
     ctx.lineTo(layout.cabRight - 14, layout.railY + 3);
     ctx.stroke();
 
-    // Motorized gantry trolley
+    // Motorized gantry trolley leads in travel direction so claw trails at swingAngle!
+    const cableDrop = Math.max(24, this.claw.y - layout.railY);
+    const trolleyX = clamp(
+      this.claw.x + Math.sin(this.claw.swingAngle) * Math.min(90, cableDrop * 0.42),
+      layout.cabLeft + 44,
+      layout.cabRight - 44
+    );
+
     ctx.fillStyle = '#e11d48';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(this.claw.x - 38, layout.railY - 16, 76, 30, 9);
+    ctx.roundRect(trolleyX - 38, layout.railY - 16, 76, 30, 9);
     ctx.fill();
     ctx.stroke();
 
     [-20, 20].forEach((bx) => {
       ctx.fillStyle = '#facc15';
       ctx.beginPath();
-      ctx.arc(this.claw.x + bx, layout.railY - 1, 5, 0, Math.PI * 2);
+      ctx.arc(trolleyX + bx, layout.railY - 1, 5, 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // Steel cable
+    // Angled Steel cable connecting leading trolley down to swinging hydraulic head top
+    const topAnchorX = this.claw.x + 34 * Math.sin(this.claw.swingAngle);
+    const topAnchorY = this.claw.y - 34 * Math.cos(this.claw.swingAngle);
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 5.5;
     ctx.beginPath();
-    ctx.moveTo(this.claw.x, layout.railY + 14);
-    ctx.lineTo(this.claw.x, this.claw.y - 26);
+    ctx.moveTo(trolleyX, layout.railY + 14);
+    ctx.lineTo(topAnchorX, topAnchorY);
     ctx.stroke();
 
     ctx.translate(this.claw.x, this.claw.y);
@@ -1680,48 +1732,98 @@ export class ClawEngine {
     ctx.translate(ox, oy);
     const rx = doll.radiusX;
     const ry = doll.radiusY;
+    const outline = '#1e293b';
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+    // Soft plush floor shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
     ctx.beginPath();
-    ctx.ellipse(0, ry * 0.85, rx * 0.85, ry * 0.22, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, ry * 0.88, rx * 0.82, ry * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Back-layer appendages: ears, horns, tentacles, spikes
     if (doll.kind === 'BUNNY') {
       [-1, 1].forEach((side) => {
         ctx.fillStyle = doll.bodyColor;
-        ctx.strokeStyle = '#475569';
+        ctx.strokeStyle = outline;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.ellipse(side * rx * 0.44, -ry * 0.82, rx * 0.24, ry * 0.42, side * 0.12, 0, Math.PI * 2);
+        ctx.ellipse(side * rx * 0.42, -ry * 0.84, rx * 0.25, ry * 0.44, side * 0.14, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        // Inner pink ear lining
+        ctx.fillStyle = '#f472b6';
+        ctx.beginPath();
+        ctx.ellipse(side * rx * 0.42, -ry * 0.82, rx * 0.12, ry * 0.27, side * 0.14, 0, Math.PI * 2);
+        ctx.fill();
       });
-    } else if (doll.kind === 'BEAR' || doll.kind === 'PANDA') {
+    } else if (doll.kind === 'USAHANA') {
+      // Iconic mismatched Pink (left) upright ear + SkyBlue (right) floppy bent ear!
+      ctx.fillStyle = '#f472b6';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.42, -ry * 0.88, rx * 0.24, ry * 0.44, -0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Right blue ear gently bent sideways
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(rx * 0.46, -ry * 0.86, rx * 0.23, ry * 0.36, 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(rx * 0.72, -ry * 0.64, rx * 0.20, ry * 0.26, 0.88, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (doll.kind === 'BEAR' || doll.kind === 'PANDA' || doll.kind === 'MONCHHICHI') {
       [-1, 1].forEach((side) => {
         ctx.fillStyle = doll.kind === 'PANDA' ? doll.accentColor : doll.bodyColor;
-        ctx.strokeStyle = '#334155';
+        ctx.strokeStyle = outline;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(side * rx * 0.65, -ry * 0.68, rx * 0.3, 0, Math.PI * 2);
+        ctx.arc(side * rx * 0.68, -ry * 0.62, rx * 0.31, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        if (doll.kind !== 'PANDA') {
+          ctx.fillStyle = doll.accentColor;
+          ctx.beginPath();
+          ctx.arc(side * rx * 0.68, -ry * 0.62, rx * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+        }
       });
     } else if (doll.kind === 'CAT' || doll.kind === 'FOX') {
       [-1, 1].forEach((side) => {
         ctx.fillStyle = doll.bodyColor;
-        ctx.strokeStyle = '#334155';
+        ctx.strokeStyle = outline;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(side * rx * 0.22, -ry * 0.68);
-        ctx.lineTo(side * rx * 0.82, -ry * 1.12);
-        ctx.lineTo(side * rx * 0.82, -ry * 0.35);
+        ctx.moveTo(side * rx * 0.2, -ry * 0.68);
+        ctx.lineTo(side * rx * 0.86, -ry * 1.12);
+        ctx.lineTo(side * rx * 0.84, -ry * 0.32);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        // Inner ear triangle
+        ctx.fillStyle = doll.kind === 'CAT' ? '#fbcfe8' : '#fef3c7';
+        ctx.beginPath();
+        ctx.moveTo(side * rx * 0.36, -ry * 0.66);
+        ctx.lineTo(side * rx * 0.75, -ry * 0.96);
+        ctx.lineTo(side * rx * 0.74, -ry * 0.45);
+        ctx.closePath();
+        ctx.fill();
       });
     } else if (doll.kind === 'UNICORN') {
+      // Rainbow mane curls
+      ['#f43f5e', '#facc15', '#38bdf8'].forEach((mc, idx) => {
+        ctx.fillStyle = mc;
+        ctx.beginPath();
+        ctx.arc(rx * 0.56 - idx * 6, -ry * (0.58 - idx * 0.22), rx * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // Spiraled golden horn
       ctx.fillStyle = '#fde047';
-      ctx.strokeStyle = '#ca8a04';
+      ctx.strokeStyle = '#b45309';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(-rx * 0.16, -ry * 0.72);
@@ -1736,83 +1838,317 @@ export class ClawEngine {
         ctx.strokeStyle = '#14532d';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(side * rx * 0.45, -ry * 0.78, rx * 0.28, 0, Math.PI * 2);
+        ctx.arc(side * rx * 0.46, -ry * 0.74, rx * 0.31, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       });
     } else if (doll.kind === 'DINO') {
       ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
       for (let k = -1; k <= 1; k++) {
         ctx.beginPath();
-        ctx.arc(k * rx * 0.36, -ry * 0.88, rx * 0.18, Math.PI, 0);
+        ctx.arc(k * rx * 0.38, -ry * 0.84, rx * 0.19, Math.PI, 0);
         ctx.fill();
+        ctx.stroke();
       }
+    } else if (doll.kind === 'FUGGLER') {
+      // Quirky fuzzy monster tufts & tiny nub horns
+      ctx.fillStyle = '#c4b5fd';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      [-1, 1].forEach((side) => {
+        ctx.beginPath();
+        ctx.moveTo(side * rx * 0.42, -ry * 0.74);
+        ctx.lineTo(side * rx * 0.64, -ry * 1.05);
+        ctx.lineTo(side * rx * 0.72, -ry * 0.66);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      });
+    } else if (doll.kind === 'OCTO') {
+      // Cute curly octopus tentacles along bottom
+      ctx.fillStyle = doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      [-0.68, -0.24, 0.24, 0.68].forEach((tx) => {
+        ctx.beginPath();
+        ctx.ellipse(tx * rx, ry * 0.72, rx * 0.2, ry * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
     }
 
+    // Little stubby plush feet (for non-octo dolls)
+    if (doll.kind !== 'OCTO') {
+      ctx.fillStyle = doll.kind === 'PANDA' ? '#1e293b' : doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      [-1, 1].forEach((side) => {
+        ctx.beginPath();
+        ctx.ellipse(side * rx * 0.44, ry * 0.75, rx * 0.24, ry * 0.16, side * 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+
+    // Main Chubby Kawaii Plush Body
     ctx.fillStyle = doll.bodyColor;
-    ctx.strokeStyle = '#1e293b';
+    ctx.strokeStyle = outline;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry * 0.86, 0, 0, Math.PI * 2);
+    if (doll.kind === 'FUGGLER') {
+      ctx.roundRect(-rx * 0.96, -ry * 0.82, rx * 1.92, ry * 1.64, rx * 0.48);
+    } else {
+      ctx.ellipse(0, 0, rx, ry * 0.85, 0, 0, Math.PI * 2);
+    }
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = doll.accentColor;
+    // Soft forehead gloss highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(0, ry * 0.25, rx * 0.56, ry * 0.42, 0, 0, Math.PI * 2);
+    ctx.ellipse(-rx * 0.26, -ry * 0.50, rx * 0.34, ry * 0.14, -0.25, 0, Math.PI * 2);
     ctx.fill();
 
-    if (doll.kind === 'PANDA') {
+    // Belly patch or Monchhichi face mask
+    if (doll.kind === 'MONCHHICHI') {
+      // Heart-like peach monkey face mask + cream belly
+      ctx.fillStyle = doll.accentColor;
+      ctx.beginPath();
+      ctx.arc(-rx * 0.24, -ry * 0.24, rx * 0.36, 0, Math.PI * 2);
+      ctx.arc(rx * 0.24, -ry * 0.24, rx * 0.36, 0, Math.PI * 2);
+      ctx.ellipse(0, -ry * 0.04, rx * 0.58, ry * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Cute red bib scarf!
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-rx * 0.44, ry * 0.18, rx * 0.88, ry * 0.36, 8);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = doll.accentColor;
+      ctx.beginPath();
+      ctx.ellipse(0, ry * 0.26, rx * 0.56, ry * 0.41, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Little stubby side arms hugging the belly
+    ctx.fillStyle = doll.kind === 'PANDA' ? '#1e293b' : doll.bodyColor;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.2;
+    [-1, 1].forEach((side) => {
+      ctx.beginPath();
+      ctx.ellipse(side * rx * 0.78, ry * 0.16, rx * 0.18, ry * 0.24, side * -0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Special Character Accessories & Facial Markings
+    if (doll.kind === 'USAHANA') {
+      // Yellow 5-petal flower hairpin on forehead!
+      const fx = -rx * 0.36;
+      const fy = -ry * 0.62;
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 1.5;
+      for (let p = 0; p < 5; p++) {
+        const ang = (Math.PI * 2 * p) / 5;
+        ctx.beginPath();
+        ctx.arc(fx + Math.cos(ang) * 5.2, fy + Math.sin(ang) * 5.2, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (doll.kind === 'CHICK') {
+      // Cute 2-feather tuft atop chick's head
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -ry * 0.85);
+      ctx.lineTo(-4, -ry * 1.05);
+      ctx.moveTo(2, -ry * 0.85);
+      ctx.lineTo(6, -ry * 1.02);
+      ctx.stroke();
+    } else if (doll.kind === 'PANDA') {
       ctx.fillStyle = '#1e293b';
       [-1, 1].forEach((side) => {
         ctx.beginPath();
-        ctx.ellipse(side * rx * 0.34, -ry * 0.18, rx * 0.18, ry * 0.16, side * 0.25, 0, Math.PI * 2);
+        ctx.ellipse(side * rx * 0.34, -ry * 0.18, rx * 0.2, ry * 0.17, side * 0.25, 0, Math.PI * 2);
         ctx.fill();
       });
     }
 
-    ctx.fillStyle = doll.kind === 'PANDA' ? '#ffffff' : '#0f172a';
-    const eyeY = doll.kind === 'FROG' ? -ry * 0.78 : -ry * 0.18;
-    const eyeSpread = doll.kind === 'FROG' ? rx * 0.45 : rx * 0.32;
-    [-1, 1].forEach((side) => {
+    // Expressive Eyes (Fuggler gets mismatched button/sleepy eyes; others get sparkling kawaii eyes!)
+    if (doll.kind === 'FUGGLER') {
+      // Left eye: X-stitched plush button eye
+      const lx = -rx * 0.32;
+      const ly = -ry * 0.22;
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(side * eyeSpread, eyeY, Math.max(3, rx * 0.1), 0, Math.PI * 2);
+      ctx.arc(lx, ly, rx * 0.21, 0, Math.PI * 2);
       ctx.fill();
-    });
+      ctx.stroke();
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(lx - 4, ly - 4);
+      ctx.lineTo(lx + 4, ly + 4);
+      ctx.moveTo(lx + 4, ly - 4);
+      ctx.lineTo(lx - 4, ly + 4);
+      ctx.stroke();
 
-    ctx.fillStyle = doll.cheekColor;
-    ctx.globalAlpha = 0.65;
-    [-1, 1].forEach((side) => {
+      // Right eye: Wide wonky goofy eye with half-drooped eyelid
+      const rxPos = rx * 0.34;
+      const ryPos = -ry * 0.20;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(side * rx * 0.52, ry * 0.02, rx * 0.14, ry * 0.09, 0, 0, Math.PI * 2);
+      ctx.arc(rxPos, ryPos, rx * 0.19, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(rxPos + 1.5, ryPos + 1, rx * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      // Heavy goofy eyelid
+      ctx.fillStyle = doll.bodyColor;
+      ctx.beginPath();
+      ctx.arc(rxPos, ryPos, rx * 0.19, Math.PI, 0);
+      ctx.fill();
+    } else {
+      const eyeY = doll.kind === 'FROG' ? -ry * 0.74 : -ry * 0.18;
+      const eyeSpread = doll.kind === 'FROG' ? rx * 0.46 : rx * 0.31;
+      const eyeR = Math.max(3.8, rx * 0.14);
+      [-1, 1].forEach((side) => {
+        const ex = side * eyeSpread;
+        if (doll.kind === 'FROG') {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ex, eyeY, eyeR * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = doll.kind === 'PANDA' ? '#e2e8f0' : '#0f172a';
+        ctx.beginPath();
+        ctx.arc(ex, eyeY, eyeR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin sparkling kawaii eye highlights!
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - eyeR * 0.3, eyeY - eyeR * 0.32, Math.max(1.5, eyeR * 0.38), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ex + eyeR * 0.28, eyeY + eyeR * 0.25, Math.max(1, eyeR * 0.18), 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Rosy Cheeks (plus Monchhichi freckles!)
+    ctx.fillStyle = doll.cheekColor;
+    ctx.globalAlpha = 0.72;
+    [-1, 1].forEach((side) => {
+      const cx = side * rx * 0.50;
+      const cy = ry * 0.01;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * 0.15, ry * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (doll.kind === 'MONCHHICHI') {
+        ctx.fillStyle = '#78350f';
+        [-3, 0, 3].forEach((fx) => {
+          ctx.beginPath();
+          ctx.arc(cx + fx, cy + (fx === 0 ? -2 : 1), 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = doll.cheekColor;
+      }
     });
     ctx.globalAlpha = 1;
 
-    if (doll.kind === 'CHICK' || doll.kind === 'PENGUIN') {
-      ctx.fillStyle = '#f97316';
+    // Signature Mouths & Pacifier / Blocky Monster Teeth
+    if (doll.kind === 'FUGGLER') {
+      // Wide mischievous grin packed with quirky square human-like teeth!
+      const mw = rx * 0.52;
+      const mh = ry * 0.18;
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(-5, -ry * 0.04);
-      ctx.lineTo(5, -ry * 0.04);
+      ctx.roundRect(-mw, ry * 0.01, mw * 2, mh * 1.4, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      const teethCount = 5;
+      const tw = (mw * 1.75) / teethCount;
+      for (let t = 0; t < teethCount; t++) {
+        ctx.fillStyle = '#fefce8';
+        ctx.strokeStyle = '#78716c';
+        ctx.lineWidth = 1;
+        const tx = -mw * 0.88 + t * tw;
+        const th = mh * (0.72 + (t % 2) * 0.22);
+        ctx.beginPath();
+        ctx.roundRect(tx + 1, ry * 0.03, tw - 2, th, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (doll.kind === 'MONCHHICHI') {
+      // Cute yellow-pink pacifier / thumb-suck motif!
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, ry * 0.05, rx * 0.18, ry * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f472b6';
+      ctx.beginPath();
+      ctx.arc(0, ry * 0.05, rx * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (doll.kind === 'CHICK' || doll.kind === 'PENGUIN') {
+      ctx.fillStyle = '#f97316';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-6, -ry * 0.04);
+      ctx.lineTo(6, -ry * 0.04);
       ctx.lineTo(0, ry * 0.12);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
     } else {
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.2;
+      // Kawaii ':3' double smile + tiny nose
+      ctx.fillStyle = doll.kind === 'USAHANA' ? '#facc15' : '#1e293b';
       ctx.beginPath();
-      ctx.arc(0, -ry * 0.02, rx * 0.16, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.ellipse(0, -ry * 0.05, Math.max(2.5, rx * 0.1), Math.max(2, ry * 0.06), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-rx * 0.09, 0, rx * 0.09, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.arc(rx * 0.09, 0, rx * 0.09, 0.1 * Math.PI, 0.9 * Math.PI);
       ctx.stroke();
     }
 
-    ctx.font = '900 11px system-ui, sans-serif';
+    // Subtle compact points badge pill at bottom edge
+    ctx.font = '900 10px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
     ctx.beginPath();
-    ctx.roundRect(-22, ry * 0.52, 44, 16, 6);
+    ctx.roundRect(-20, ry * 0.58, 40, 14, 6);
     ctx.fill();
     ctx.fillStyle = '#fde047';
-    ctx.fillText(`+${doll.points}`, 0, ry * 0.63 + 2);
+    ctx.fillText(`+${doll.points}`, 0, ry * 0.68 + 1);
 
     ctx.restore();
   }
@@ -1842,7 +2178,7 @@ export class ClawEngine {
     const statusTxt =
       this.clawState === ClawState.AIMING
         ? '🙂 머리: 좌우 이동 · 🙌 양팔 벌리기: 하강!'
-        : '🏗️ 물리 집게 작동 중... (50% 잡기 · 30% 낙하)';
+        : '🏗️ 물리 집게 작동 중... (70% 잡기 · 30% 낙하)';
     ctx.strokeText(statusTxt, barX + barW + 12, barY + 12);
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(statusTxt, barX + barW + 12, barY + 12);

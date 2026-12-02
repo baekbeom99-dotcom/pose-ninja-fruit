@@ -408,7 +408,7 @@ export class UIManager {
       }
       if (this.instructionTip1) {
         this.instructionTip1.innerHTML =
-          '🎲 <strong>아케이드 확률 스릴</strong>: 제대로 닿아도 잡기 성공 <strong>50%</strong> · 출구로 이동 중 <strong>30% 확률</strong>로 뚝 떨어질 수 있습니다!';
+          '🎲 <strong>아케이드 확률 스릴</strong>: 제대로 닿아도 잡기 성공 <strong>70%</strong> · 출구로 이동 중 <strong>30% 확률</strong>로 뚝 떨어질 수 있습니다!';
       }
       if (this.instructionTip2) {
         this.instructionTip2.innerHTML =
@@ -672,7 +672,7 @@ export class UIManager {
       },
       CLAW_MACHINE: {
         title: '🙌 머리로 좌우 이동, 양팔 벌려 집게 하강!',
-        sub: '인형의 일정 부분 이상 맞춰야 잡기 시도(50% 성공 · 이동 중 30% 낙하)!'
+        sub: '인형의 일정 부분 이상 맞춰야 잡기 시도(70% 성공 · 이동 중 30% 낙하)!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',
