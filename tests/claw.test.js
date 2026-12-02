@@ -7,6 +7,7 @@ import {
   GRAB_SUCCESS_PROB,
   MID_MOVE_DROP_PROB,
   MIN_DOLL_COVERAGE,
+  PLUSH_RESTITUTION,
   checkArmsSpread,
   computeDollCoverage
 } from '../js/game/claw/clawEngine.js';
@@ -124,6 +125,20 @@ function runTests() {
     `Dense physics pile (${engine.dolls.length} dolls) fills ~1/3 of bin (${Math.round(fillFraction * 100)}%)`
   );
 
+  // 2b. Cotton plush inelasticity (zero restitution) & sleep stability (dolls stop jittering!)
+  assert(PLUSH_RESTITUTION === 0.0, 'Plush doll physics uses zero restitution (inelastic cotton)');
+  const allInitiallyAsleep = engine.dolls.every((d) => d.sleeping === true && d.vx === 0 && d.vy === 0);
+  const posSnapshot = engine.dolls.map((d) => `${d.x.toFixed(2)},${d.y.toFixed(2)}`);
+  for (let i = 0; i < 30; i++) {
+    engine.update(0.02, performance.now(), null, null, true);
+  }
+  const posAfterIdle = engine.dolls.map((d) => `${d.x.toFixed(2)},${d.y.toFixed(2)}`);
+  const zeroMovementIdle = posSnapshot.every((p, idx) => p === posAfterIdle[idx]);
+  assert(
+    allInitiallyAsleep && zeroMovementIdle,
+    'Settled plush doll pile stays completely motionless without perpetual collision jitter'
+  );
+
   // 3. Arm spread detection helper
   const neutralPose = makePose({ armSpread: false })[0];
   const spreadPose = makePose({ armSpread: true })[0];
@@ -142,11 +157,23 @@ function runTests() {
   const rightX = engine.claw.x;
   assert(leftX < initialX && rightX > leftX + 140, 'Head X coordinate steers claw left and right smoothly');
 
-  // 5. Spreading both arms triggers claw DESCENDING state
+  // 5. Spreading both arms triggers claw DESCENDING (wide open) -> meets doll -> closes prongs physically
   for (let i = 0; i < 10; i++) {
     engine.update(0.03, performance.now(), makePose({ headX: 0.5, armSpread: true }), null, true);
   }
-  assert(engine.clawState === ClawState.DESCENDING, 'Spreading both arms triggers claw descent');
+  assert(
+    engine.clawState === ClawState.DESCENDING && engine.claw.openFactor === 1.0,
+    'Spreading both arms triggers claw descent with wide-open prongs (openFactor = 1.0)'
+  );
+  let sawGrabbingClose = false;
+  for (let i = 0; i < 120; i++) {
+    engine.update(0.02, performance.now(), null, null, true);
+    if (engine.clawState === ClawState.GRABBING && engine.claw.openFactor < 0.9) {
+      sawGrabbingClose = true;
+      break;
+    }
+  }
+  assert(sawGrabbingClose, 'Claw stops upon meeting doll and physically closes prongs (GRABBING)');
 
   // 6. Coverage threshold + physics impulse rejection check
   const testDoll = { ...CLAW_DOLL_TYPES[8], x: 700, y: 600 }; // radiusX = 41
