@@ -421,19 +421,19 @@ export class UIManager {
       if (this.btnModeMole) this.btnModeMole.classList.add('active');
       if (this.instructionModeDesc) {
         this.instructionModeDesc.innerHTML =
-          '🔨 <strong>두더지 잡기 모드</strong>: 6개 굴에서 올라오는 두더지를 <strong>양손 뿅망치를 위→아래로 내려쳐</strong> 때려잡으세요!';
+          '🔨 <strong>두더지 잡기 모드</strong>: <strong>4개 구멍</strong>에서 시작해 두더지를 잡을수록 <strong>최대 9개 구멍</strong>까지 늘어납니다!';
       }
       if (this.instructionSpecial) {
         this.instructionSpecial.innerHTML =
-          '⛑️ <strong>특수 두더지</strong>: 👑 황금(+35) · ⛑️ 헬멧(2타 격파) · 💖 하트(+1❤️) · 10콤보 달성 시 🔥 <strong>2배 점수 피버</strong>!';
+          '🛡️ <strong>방어막 보스 & 특수 두더지</strong>: 파란 <strong>방어막(x6)</strong>은 마구 연타해 깨고, 👑황금(+35)·⛑️헬멧(2타)·💖(+1❤️)을 노리세요!';
       }
       if (this.instructionTip1) {
         this.instructionTip1.innerHTML =
-          '💣 <strong>폭탄 두더지 주의!</strong>: 시한폭탄 두더지를 때리면 <code>-1❤️</code>! 때리지 말고 들어가게 두세요 (일반 두더지는 놓치면 -1❤️)!';
+          '🎭 <strong>두더지 탈 쓴 폭탄 주의!</strong>: 두더지 가면을 쓰고 심지가 탄 <strong>위장 폭탄</strong>·💣폭탄을 때리면 <code>-1❤️</code>! 때리지 마세요!';
       }
       if (this.instructionTip2) {
         this.instructionTip2.innerHTML =
-          '🕹️ <strong>간편 조작 지원</strong>: 마우스 클릭/터치 또는 숫자 <code>1~6</code> / <code>Q,W,E,A,S,D</code> 키로도 구멍을 바로 내리칠 수 있습니다!';
+          '🕹️ <strong>간편 조작 지원</strong>: 마우스 클릭/터치 또는 숫자 <code>1~9</code> / <code>Q,W,E,A,S,D,Z,X,C</code> 키로 구멍을 연타할 수 있습니다!';
       }
     } else {
       restoreFruitTips();
@@ -698,8 +698,8 @@ export class UIManager {
         sub: '70% 잡기 · 박수/점프로 통 흔들기 · 황금캡슐 100% 피버 · 뽑으면 +1❤️!'
       },
       WHACK_A_MOLE: {
-        title: '🔨 양손을 위에서 아래로 내려쳐 두더지 잡기!',
-        sub: '👑황금·⛑️헬멧(2타)·💖회복을 잡고, 💣폭탄 두더지는 피하세요!'
+        title: '🔨 양손으로 내리치기! (4→9개 구멍 확장!)',
+        sub: '🛡️방어막 두더지는 마구 연타! · 🎭두더지 탈 쓴 폭탄은 피하세요!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',

@@ -189,7 +189,14 @@ class App {
         }
       }
       if (this.gameEngine && this.gameEngine.gameMode === 'WHACK_A_MOLE' && this.gameEngine.state === 'PLAYING') {
-        const keyMap = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, KeyQ: 0, KeyW: 1, KeyE: 2, KeyA: 3, KeyS: 4, KeyD: 5 };
+        const keyMap = {
+          Digit1: 0, Digit2: 1, Digit3: 2,
+          Digit4: 3, Digit5: 4, Digit6: 5,
+          Digit7: 6, Digit8: 7, Digit9: 8,
+          KeyQ: 0, KeyW: 1, KeyE: 2,
+          KeyA: 3, KeyS: 4, KeyD: 5,
+          KeyZ: 6, KeyX: 7, KeyC: 8
+        };
         if (e.code in keyMap) {
           e.preventDefault();
           this.gameEngine.moleEngine.whackHole(keyMap[e.code]);
