@@ -273,9 +273,12 @@ function runTests() {
   );
 
   let scored = 0;
+  let healLivesCallback = null;
   const fullWinEng = new ClawEngine(1280, 720, null, mockSfx);
   fullWinEng.onScore = (s) => { scored = s; };
+  fullWinEng.onLivesChanged = (l) => { healLivesCallback = l; };
   fullWinEng.start();
+  fullWinEng.lives = 3; // Verify catching a doll adds +1 heart!
   fullWinEng.rng = makeSeqRng([0.1, 0.31], 0.6);
   const fwLayout = fullWinEng.getLayout();
   const prizeDoll = { ...CLAW_DOLL_TYPES[10], x: fwLayout.pitRight - 65, y: fwLayout.pitFloorY - 42 };
@@ -297,8 +300,19 @@ function runTests() {
     'During leftward CARRY_MOVE toward chute, top crane leads so claw leans RIGHT (avg swingAngle < 0)'
   );
   assert(
-    fullWinEng.caughtCount === 1 && scored === prizeDoll.points && fullWinEng.lives === 5,
-    'Mid-carry roll >= 0.30 delivers doll cleanly down chute, awards points, and preserves lives'
+    fullWinEng.caughtCount === 1 &&
+      scored === prizeDoll.points &&
+      fullWinEng.lives === 4 &&
+      healLivesCallback === 4,
+    'Mid-carry roll >= 0.30 delivers doll cleanly down chute, awards points, and restores +1 heart (3 -> 4)'
+  );
+
+  // Max lives cap check: catching at maxLives (5) caps cleanly at 5
+  fullWinEng.lives = fullWinEng.maxLives;
+  fullWinEng._awardCaughtDoll({ ...CLAW_DOLL_TYPES[0], x: 500, y: 500 });
+  assert(
+    fullWinEng.lives === fullWinEng.maxLives,
+    'Heart gain on caught doll is capped at maxLives (5)'
   );
 
   // 9. Caught dolls display in Left and Right margin shelves outside the box

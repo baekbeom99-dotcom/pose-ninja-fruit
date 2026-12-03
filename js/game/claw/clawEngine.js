@@ -1058,12 +1058,24 @@ export class ClawEngine {
       this.ui.updateScores(this.score, 0, false);
     }
 
+    let gainedHeart = false;
+    if (this.lives < this.maxLives) {
+      this.lives++;
+      gainedHeart = true;
+      this.onLivesChanged(this.lives);
+      if (this.ui) {
+        this.ui.updateLives(this.lives, this.maxLives);
+        if (typeof this.ui.showHeal === 'function') this.ui.showHeal();
+      }
+    }
+
     const layout = this.getLayout();
     const slot = this.getShelfSlotPosition(this.caughtDolls.length - 1, layout);
     this._spawnBurst(layout.chuteCenterX, layout.pitFloorY - 40, doll.bodyColor, 16, 200);
     this._spawnBurst(slot.x, slot.y, '#fde047', 10, 130);
+    const heartSuffix = gainedHeart ? ' +1❤️' : '';
     this._spawnFloatingText(
-      `🎉 ${doll.name} 획득! +${doll.points}`,
+      `🎉 ${doll.name} 획득! +${doll.points}${heartSuffix}`,
       layout.chuteCenterX + 75,
       layout.pitFloorY - 95,
       '#fde047',
