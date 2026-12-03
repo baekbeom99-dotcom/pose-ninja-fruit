@@ -63,6 +63,7 @@ export class UIManager {
     this.btnModeBreakout = document.getElementById('btn-mode-breakout');
     this.btnModeMouth = document.getElementById('btn-mode-mouth');
     this.btnModeClaw = document.getElementById('btn-mode-claw');
+    this.btnModeMole = document.getElementById('btn-mode-mole');
     this.mouthSubmodeRow = document.getElementById('mouth-submode-row');
     this.btnMouthToss = document.getElementById('btn-mouth-toss');
     this.btnMouthRain = document.getElementById('btn-mouth-rain');
@@ -102,7 +103,8 @@ export class UIManager {
       { btn: this.btnModeUmbrella, mode: 'UMBRELLA' },
       { btn: this.btnModeBreakout, mode: 'BREAKOUT' },
       { btn: this.btnModeMouth, mode: 'MOUTH_CATCH' },
-      { btn: this.btnModeClaw, mode: 'CLAW_MACHINE' }
+      { btn: this.btnModeClaw, mode: 'CLAW_MACHINE' },
+      { btn: this.btnModeMole, mode: 'WHACK_A_MOLE' }
     ];
 
     const updateMouthSubButtons = (sub) => {
@@ -241,7 +243,8 @@ export class UIManager {
       this.btnModeUmbrella,
       this.btnModeBreakout,
       this.btnModeMouth,
-      this.btnModeClaw
+      this.btnModeClaw,
+      this.btnModeMole
     ].forEach(btn => {
       if (btn) btn.classList.remove('active');
     });
@@ -412,7 +415,25 @@ export class UIManager {
       }
       if (this.instructionTip2) {
         this.instructionTip2.innerHTML =
-          '🕹️ <strong>간편 조작 지원</strong>: 마우스 좌우 이동으로 조준 후 클릭 또는 <code>Space</code> 키로 집게를 내릴 수 있습니다!';
+          '⚡ <strong>점프/박수 흔들기 & 황금피버 & 폭탄</strong>: 점프/박수(또는 <code>S</code>)로 통 흔들기! ✨황금캡슐=100%피버, 💣폭탄 주의, 세트 완성 보너스!';
+      }
+    } else if (mode === 'WHACK_A_MOLE') {
+      if (this.btnModeMole) this.btnModeMole.classList.add('active');
+      if (this.instructionModeDesc) {
+        this.instructionModeDesc.innerHTML =
+          '🔨 <strong>두더지 잡기 모드</strong>: 6개 굴에서 올라오는 두더지를 <strong>양손 뿅망치를 위→아래로 내려쳐</strong> 때려잡으세요!';
+      }
+      if (this.instructionSpecial) {
+        this.instructionSpecial.innerHTML =
+          '⛑️ <strong>특수 두더지</strong>: 👑 황금(+35) · ⛑️ 헬멧(2타 격파) · 💖 하트(+1❤️) · 10콤보 달성 시 🔥 <strong>2배 점수 피버</strong>!';
+      }
+      if (this.instructionTip1) {
+        this.instructionTip1.innerHTML =
+          '💣 <strong>폭탄 두더지 주의!</strong>: 시한폭탄 두더지를 때리면 <code>-1❤️</code>! 때리지 말고 들어가게 두세요 (일반 두더지는 놓치면 -1❤️)!';
+      }
+      if (this.instructionTip2) {
+        this.instructionTip2.innerHTML =
+          '🕹️ <strong>간편 조작 지원</strong>: 마우스 클릭/터치 또는 숫자 <code>1~6</code> / <code>Q,W,E,A,S,D</code> 키로도 구멍을 바로 내리칠 수 있습니다!';
       }
     } else {
       restoreFruitTips();
@@ -433,7 +454,8 @@ export class UIManager {
       mode !== 'UMBRELLA' &&
       mode !== 'BREAKOUT' &&
       mode !== 'MOUTH_CATCH' &&
-      mode !== 'CLAW_MACHINE'
+      mode !== 'CLAW_MACHINE' &&
+      mode !== 'WHACK_A_MOLE'
     ) {
       restoreFruitTips();
     }
@@ -455,7 +477,8 @@ export class UIManager {
       gameMode === 'UMBRELLA' ||
       gameMode === 'BREAKOUT' ||
       gameMode === 'MOUTH_CATCH' ||
-      gameMode === 'CLAW_MACHINE';
+      gameMode === 'CLAW_MACHINE' ||
+      gameMode === 'WHACK_A_MOLE';
     if (this.livesContainer) {
       this.livesContainer.classList.toggle('hidden', gameMode === 'RED_LIGHT');
     }
@@ -672,7 +695,11 @@ export class UIManager {
       },
       CLAW_MACHINE: {
         title: '🙌 머리로 좌우 이동, 양팔 벌려 집게 하강!',
-        sub: '70% 잡기 · 이동 중 30% 낙하 · 인형을 뽑으면 하트 +1❤️ 추가!'
+        sub: '70% 잡기 · 박수/점프로 통 흔들기 · 황금캡슐 100% 피버 · 뽑으면 +1❤️!'
+      },
+      WHACK_A_MOLE: {
+        title: '🔨 양손을 위에서 아래로 내려쳐 두더지 잡기!',
+        sub: '👑황금·⛑️헬멧(2타)·💖회복을 잡고, 💣폭탄 두더지는 피하세요!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',

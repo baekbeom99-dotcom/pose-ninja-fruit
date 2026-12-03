@@ -351,6 +351,49 @@ export const MODE_POSTURE_GUIDES = {
           <circle cx="12" cy="38" r="4.5" fill="#ffffff"/>
           <circle cx="88" cy="38" r="4.5" fill="#ffffff"/>
         `)
+      },
+      {
+        title: '점프 / 양손 박수 = 통 흔들기',
+        desc: '점프하거나 양손을 탁! 모으면 통이 흔들리며 아슬아슬한 인형을 출구로 넘깁니다!',
+        svg: makeStickSvg(`
+          <circle cx="50" cy="20" r="8" fill="#38bdf8"/>
+          <line x1="50" y1="28" x2="50" y2="60" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="60" x2="38" y2="82" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="60" x2="62" y2="82" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="50,38 36,42 46,32" fill="none" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="50,38 64,42 54,32" fill="none" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="50" cy="30" r="6" fill="#facc15" opacity="0.7"/>
+        `)
+      }
+    ]
+  },
+  WHACK_A_MOLE: {
+    title: '🔨 두더지 잡기 자세 가이드',
+    desc: '두더지가 올라온 구멍 위로 양손 뿅망치를 위에서 아래로 빠르게 내려치세요!',
+    cards: [
+      {
+        title: '양손 위→아래 내리치기 (🔨)',
+        desc: '목표 구멍 위에서 손을 아래로 빠르게 내리면 강력한 스매시! (헬멧 두더지는 2번!)',
+        svg: makeStickSvg(`
+          <circle cx="50" cy="24" r="8" fill="#4ade80"/>
+          <line x1="50" y1="32" x2="50" y2="64" stroke="#4ade80" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="64" x2="36" y2="90" stroke="#4ade80" stroke-width="4" stroke-linecap="round"/>
+          <line x1="50" y1="64" x2="64" y2="90" stroke="#4ade80" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="50,38 26,34 24,58" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
+          <polyline points="50,38 74,34 76,58" fill="none" stroke="#fb7185" stroke-width="5" stroke-linecap="round"/>
+          <rect x="15" y="58" width="18" height="10" rx="3" fill="#38bdf8"/>
+          <rect x="67" y="58" width="18" height="10" rx="3" fill="#fb7185"/>
+        `)
+      },
+      {
+        title: '폭탄 두더지 = 때리지 말고 멈춤! (💣)',
+        desc: '시한폭탄을 들고 나온 두더지를 때리면 하트가 감소합니다. 손대지 말고 기다리세요!',
+        svg: makeStickSvg(`
+          <ellipse cx="50" cy="78" rx="28" ry="10" fill="#78350f"/>
+          <circle cx="50" cy="54" r="18" fill="#1e293b" stroke="#ef4444" stroke-width="3"/>
+          <circle cx="62" cy="30" r="5" fill="#fde047"/>
+          <line x1="28" y1="32" x2="72" y2="76" stroke="#ef4444" stroke-width="5" stroke-linecap="round"/>
+        `)
       }
     ]
   }

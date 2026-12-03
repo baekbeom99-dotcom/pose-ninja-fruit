@@ -189,6 +189,49 @@ export const CLAW_DOLL_TYPES = [
   }
 ];
 
+export const CLAW_SPECIAL_ITEMS = {
+  GOLDEN_CAPSULE: {
+    id: 'GOLDEN_CAPSULE',
+    name: '황금 피버 캡슐',
+    kind: 'CAPSULE',
+    specialType: 'FEVER',
+    radiusX: 30,
+    radiusY: 30,
+    points: 250,
+    bodyColor: '#facc15',
+    accentColor: '#fef08a',
+    cheekColor: '#f59e0b'
+  },
+  BOMB_DOLL: {
+    id: 'BOMB_DOLL',
+    name: '시한폭탄 인형',
+    kind: 'BOMB',
+    specialType: 'BOMB',
+    radiusX: 30,
+    radiusY: 30,
+    points: 0,
+    bodyColor: '#1e293b',
+    accentColor: '#ef4444',
+    cheekColor: '#f97316'
+  }
+};
+
+/**
+ * Detects whether both wrists came close together (Clap gesture) to trigger Cabinet Shake.
+ */
+export function checkArmsClap(landmarks) {
+  if (!landmarks || landmarks.length <= 16) return false;
+  const lSh = landmarks[11];
+  const rSh = landmarks[12];
+  const lWr = landmarks[15];
+  const rWr = landmarks[16];
+  if (!isVisible(lSh) || !isVisible(rSh) || !isVisible(lWr) || !isVisible(rWr)) return false;
+
+  const shoulderWidth = Math.max(0.08, Math.hypot(rSh.x - lSh.x, rSh.y - lSh.y));
+  const wristDist = Math.hypot(lWr.x - rWr.x, lWr.y - rWr.y);
+  return wristDist <= Math.max(0.08, shoulderWidth * 0.55);
+}
+
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -269,7 +312,19 @@ export class ClawEngine {
     this.maxLives = 5;
     this.caughtCount = 0;
     this.attemptCount = 0;
+    this.level = 1;
     this.elapsedTime = 0;
+
+    // Special arcade mechanics (A-1 ~ A-5)
+    this.feverCharges = 0; // A-2: Golden capsule grants 100% grab & 0% drop!
+    this.shakeCharges = 2; // A-1: Jump / Clap shakes cabinet to dislodge prizes!
+    this.shakeCooldown = 0;
+    this.cabinetShakeTimer = 0;
+    this.floorTiltAngle = 0; // A-4: Tilting floor activated from Lv2+
+    this.achievedSets = new Set(); // A-5: Collection set bonuses
+
+    this.shoulderBaselineY = null;
+    this.clapArmed = true;
 
     this.caughtDolls = [];
     this.dolls = [];
@@ -413,7 +468,16 @@ export class ClawEngine {
     this.lives = this.maxLives;
     this.caughtCount = 0;
     this.attemptCount = 0;
+    this.level = 1;
     this.elapsedTime = 0;
+    this.feverCharges = 0;
+    this.shakeCharges = 2;
+    this.shakeCooldown = 0;
+    this.cabinetShakeTimer = 0;
+    this.floorTiltAngle = 0;
+    this.achievedSets = new Set();
+    this.shoulderBaselineY = null;
+    this.clapArmed = true;
     this.caughtDolls = [];
     this.chuteDolls = [];
     this.particles = [];
@@ -508,12 +572,20 @@ export class ClawEngine {
       }
       return arr;
     };
-    // Guarantee every single doll style (including Fuggler, Monchhichi, Usahana) appears in the pit!
+    // Guarantee every single doll style (including Fuggler, Monchhichi, Usahana) + Golden Capsule + Bomb Doll!
     const pool = [...shuffle([...CLAW_DOLL_TYPES]), ...shuffle([...CLAW_DOLL_TYPES])];
+    const items = pool.slice(0, Math.max(14, count - 2));
+    // Place Golden Fever Capsule & Bomb Doll hazard near accessible upper-mid layers
+    items.splice(Math.min(items.length, 15), 0, CLAW_SPECIAL_ITEMS.GOLDEN_CAPSULE);
+    items.splice(Math.min(items.length, 17), 0, CLAW_SPECIAL_ITEMS.BOMB_DOLL);
+    if (this.level >= 2 && items.length < count + 1) {
+      items.push(CLAW_SPECIAL_ITEMS.BOMB_DOLL);
+    }
 
     const cols = 7;
-    for (let i = 0; i < count; i++) {
-      const spec = pool[i % pool.length];
+    const totalCount = items.length;
+    for (let i = 0; i < totalCount; i++) {
+      const spec = items[i];
       const col = i % cols;
       const layer = Math.floor(i / cols);
       const stagger = (layer % 2) * (usableW / (cols * 2.2));
@@ -564,8 +636,10 @@ export class ClawEngine {
     const gravity = 980;
     const airDamping = Math.max(0, 1 - dt * 2.4);
 
+    const tiltAccelX = Math.sin(this.floorTiltAngle || 0) * gravity * 0.42;
     for (const d of this.dolls) {
       if (d.sleeping) continue;
+      d.vx += tiltAccelX * dt;
       d.vy += gravity * dt;
       d.vx *= airDamping;
       d.vy *= airDamping;
@@ -980,25 +1054,40 @@ export class ClawEngine {
       return;
     }
 
-    // Physical grip succeeded on >= 55% coverage -> 50% grab success probability
-    if (this.rng() < GRAB_SUCCESS_PROB) {
+    // Check special bomb trap contact first or evaluate physical grip probability (70% normal, 100% during Golden Fever!)
+    const isBomb = doll.specialType === 'BOMB';
+    const isFever = this.feverCharges > 0 && !isBomb;
+    const grabProb = isFever ? 1.0 : GRAB_SUCCESS_PROB;
+
+    if (this.rng() < grabProb) {
       const idx = this.dolls.indexOf(doll);
       if (idx !== -1) this.dolls.splice(idx, 1);
       // Wake neighbors underneath so piled upper dolls collapse physically into the vacated space!
       this._wakeNearbyDolls(doll.x, doll.y, 150);
 
+      if (isFever) {
+        this.feverCharges = Math.max(0, this.feverCharges - 1);
+      }
+
       this.claw.heldDoll = doll;
+      this.claw.heldWithFever = isFever;
       this.claw.heldOffsetX = clamp((doll.x - this.claw.x) * 0.25, -10, 10);
       this.claw.heldOffsetY = Math.max(48, doll.radiusY * 0.9 + 20);
       this.claw.openFactor = clamp((doll.radiusX - 18) / 48, 0.24, 0.62);
       this.claw.grabSuccess = true;
       this._spawnBurst(doll.x, doll.y, doll.bodyColor, 12, 160);
-      this._spawnFloatingText('✊ 꽉 잡았다!!', this.claw.x, this.claw.y - 34, '#4ade80', 1.25);
+      const grabMsg = isBomb
+        ? '💣 으악! 폭탄을 집었다!!'
+        : isFever
+          ? '⚡ 황금 피버 100% 포획!'
+          : '✊ 꽉 잡았다!!';
+      this._spawnFloatingText(grabMsg, this.claw.x, this.claw.y - 34, isBomb ? '#ef4444' : isFever ? '#fde047' : '#4ade80', 1.25);
       if (this.sound && typeof this.sound.playClawGrab === 'function') {
         this.sound.playClawGrab();
       }
     } else {
       this.claw.grabSuccess = false;
+      this.claw.heldWithFever = false;
       const slipDir = doll.x >= this.claw.x ? 1 : -1;
       doll.sleeping = false;
       doll.stillTimer = 0;
@@ -1008,6 +1097,138 @@ export class ClawEngine {
     }
 
     this.clawState = ClawState.CARRY_UP;
+  }
+
+  /**
+   * A-1: Jump / Clap Cabinet Shake ("통 흔들기 찬스").
+   * Jolts dolls in the pit and dislodges hanging/nearby dolls into the prize chute!
+   */
+  triggerCabinetShake() {
+    if (this.state !== 'PLAYING' || this.shakeCharges <= 0 || this.shakeCooldown > 0) return false;
+    this.shakeCharges--;
+    this.shakeCooldown = 1.8;
+    this.cabinetShakeTimer = 0.65;
+    this.shakeTimer = 0.45;
+    this._wakeAllDolls();
+
+    const layout = this.getLayout();
+    for (const d of this.dolls) {
+      d.vx += (this.rng() - 0.5) * 260 - 35;
+      d.vy -= 120 + this.rng() * 110;
+      d.angularVel += (this.rng() - 0.5) * 4;
+    }
+
+    // Dislodge nearby/carried doll right into the prize chute if close!
+    if (this.claw.heldDoll && this.claw.heldDoll.specialType !== 'BOMB' && this.claw.x <= layout.dividerX + 120) {
+      this._releaseDollToChute();
+      this.claw.openFactor = 0.9;
+    } else {
+      for (let i = this.dolls.length - 1; i >= 0; i--) {
+        const d = this.dolls[i];
+        if (d.specialType !== 'BOMB' && d.x <= layout.pitLeft + d.radiusX + 42 && d.y <= layout.dividerTopY + 55) {
+          this.dolls.splice(i, 1);
+          this.chuteDolls.push({
+            doll: d,
+            x: layout.chuteCenterX,
+            y: d.y,
+            vx: 0,
+            vy: 80,
+            angle: 0,
+            angularVel: 2,
+            targetBottomY: layout.cabBottom + 24
+          });
+          break;
+        }
+      }
+    }
+
+    this._spawnFloatingText('⚡ 통 흔들기! 흔들흔들!', this.width * 0.5, layout.railY + 75, '#38bdf8', 1.3);
+    if (this.sound && typeof this.sound.playClawShake === 'function') {
+      this.sound.playClawShake();
+    }
+    return true;
+  }
+
+  /**
+   * A-3: Bomb Doll Explosion — blasts nearby pile dolls apart & deducts 1 heart.
+   */
+  _triggerBombExplosion(bx, by) {
+    this._wakeAllDolls();
+    for (const d of this.dolls) {
+      const dx = d.x - bx;
+      const dy = d.y - by;
+      const dist = Math.max(40, Math.hypot(dx, dy));
+      if (dist < 260) {
+        const force = (1 - dist / 260) * 420;
+        d.vx += (dx / dist) * force;
+        d.vy -= Math.abs((dy / dist) * force * 0.5) + 180;
+        d.angularVel += (this.rng() - 0.5) * 6;
+      }
+    }
+    this._spawnBurst(bx, by, '#ef4444', 24, 280);
+    this._spawnBurst(bx, by, '#facc15', 14, 210);
+    this.shakeTimer = 0.55;
+    if (this.sound && typeof this.sound.playClawBomb === 'function') {
+      this.sound.playClawBomb();
+    }
+    this._consumeLifeWithMessage('💥 펑! 시한폭탄 폭발! -1❤️', bx, by - 30, '#ef4444');
+  }
+
+  /**
+   * A-5: Checks Collection Set Bonuses across caught dolls on the Left & Right shelves.
+   */
+  _checkSetBonuses() {
+    const kinds = this.caughtDolls.map((d) => d.kind);
+    const counts = {};
+    for (const k of kinds) {
+      if (k !== 'CAPSULE' && k !== 'BOMB') {
+        counts[k] = (counts[k] || 0) + 1;
+      }
+    }
+
+    // Set 1: Fuggler + Monchhichi + Usahana Iconic Trio -> +500 pts & Full Heart Recovery!
+    if (
+      !this.achievedSets.has('TRIO_UNIQUE') &&
+      counts['FUGGLER'] >= 1 &&
+      counts['MONCHHICHI'] >= 1 &&
+      counts['USAHANA'] >= 1
+    ) {
+      this.achievedSets.add('TRIO_UNIQUE');
+      this.score += 500;
+      this.onScore(this.score);
+      this.lives = this.maxLives;
+      this.onLivesChanged(this.lives);
+      if (this.ui) {
+        this.ui.updateScores(this.score, 0, false);
+        this.ui.updateLives(this.lives, this.maxLives);
+        if (typeof this.ui.showHeal === 'function') this.ui.showHeal();
+      }
+      this._spawnFloatingText('🌟 개성 3총사 세트 완성! +500 & 풀하트!', this.width * 0.5, 190, '#fde047', 1.35);
+      if (this.sound && typeof this.sound.playClawFever === 'function') this.sound.playClawFever();
+    }
+
+    // Set 2: Triple identical dolls -> +300 pts & +1 Shake Charge
+    const matchedKind = Object.keys(counts).find((k) => counts[k] >= 3);
+    if (!this.achievedSets.has('TRIPLE_MATCH') && matchedKind) {
+      this.achievedSets.add('TRIPLE_MATCH');
+      this.score += 300;
+      this.onScore(this.score);
+      this.shakeCharges = Math.min(4, this.shakeCharges + 1);
+      if (this.ui) this.ui.updateScores(this.score, 0, false);
+      this._spawnFloatingText('👑 트리플 세트 완성! +300 & 흔들기+1!', this.width * 0.5, 225, '#38bdf8', 1.3);
+      if (this.sound && typeof this.sound.playClawFever === 'function') this.sound.playClawFever();
+    }
+
+    // Set 3: 5+ different doll varieties -> +250 pts & +1 Fever Charge
+    if (!this.achievedSets.has('VARIETY_5') && Object.keys(counts).length >= 5) {
+      this.achievedSets.add('VARIETY_5');
+      this.score += 250;
+      this.onScore(this.score);
+      this.feverCharges += 1;
+      if (this.ui) this.ui.updateScores(this.score, 0, false);
+      this._spawnFloatingText('🌈 5종 도감 세트! +250 & 피버+1!', this.width * 0.5, 260, '#f472b6', 1.3);
+      if (this.sound && typeof this.sound.playClawFever === 'function') this.sound.playClawFever();
+    }
   }
 
   _dropHeldDollIntoPit(isMidwayDrop = false) {
@@ -1049,6 +1270,12 @@ export class ClawEngine {
   }
 
   _awardCaughtDoll(doll) {
+    if (doll.specialType === 'BOMB') {
+      const layout = this.getLayout();
+      this._triggerBombExplosion(layout.chuteCenterX, layout.pitFloorY - 80);
+      return;
+    }
+
     this.caughtCount++;
     doll.caughtAnim = 1.0;
     this.caughtDolls.push(doll);
@@ -1069,6 +1296,15 @@ export class ClawEngine {
       }
     }
 
+    // A-2: Golden Fever Capsule awards 2 guaranteed 100%-grab / 0%-drop fever drops!
+    if (doll.specialType === 'FEVER') {
+      this.feverCharges += 2;
+      this._spawnFloatingText('✨ 황금 피버 발동! 2회 100% 잡기!', this.width * 0.5, 160, '#fde047', 1.35);
+      if (this.sound && typeof this.sound.playClawFever === 'function') {
+        this.sound.playClawFever();
+      }
+    }
+
     const layout = this.getLayout();
     const slot = this.getShelfSlotPosition(this.caughtDolls.length - 1, layout);
     this._spawnBurst(layout.chuteCenterX, layout.pitFloorY - 40, doll.bodyColor, 16, 200);
@@ -1084,6 +1320,17 @@ export class ClawEngine {
     if (this.sound && typeof this.sound.playClawWin === 'function') {
       this.sound.playClawWin();
     }
+
+    // A-4: Level Up every 4 caught dolls (activates & intensifies tilting floor!)
+    const nextLevel = 1 + Math.floor(this.caughtCount / 4);
+    if (nextLevel > this.level) {
+      this.level = nextLevel;
+      this.shakeCharges = Math.min(4, this.shakeCharges + 1);
+      this._spawnFloatingText(`🎡 LV.${this.level}! 바닥 흔들림 강화 & 흔들기+1!`, this.width * 0.5, layout.railY + 60, '#a855f7', 1.25);
+    }
+
+    // A-5: Collection Set Bonuses
+    this._checkSetBonuses();
 
     if (this.dolls.length <= 10) {
       this._populatePit(20);
@@ -1167,16 +1414,54 @@ export class ClawEngine {
     this.elapsedTime += safeDt;
     const layout = this.getLayout();
 
+    if (this.shakeCooldown > 0) this.shakeCooldown = Math.max(0, this.shakeCooldown - safeDt);
+    if (this.cabinetShakeTimer > 0) this.cabinetShakeTimer = Math.max(0, this.cabinetShakeTimer - safeDt);
+
+    // A-4: Tilting floor oscillation starting from Level 2+
+    if (this.level >= 2) {
+      const maxTilt = Math.min(0.16, 0.08 + (this.level - 2) * 0.025);
+      const prevTilt = this.floorTiltAngle;
+      this.floorTiltAngle = Math.sin(this.elapsedTime * 0.72) * maxTilt;
+      if (Math.abs(this.floorTiltAngle) > 0.05 && Math.sign(prevTilt) !== Math.sign(this.floorTiltAngle)) {
+        this._wakeAllDolls();
+      }
+    } else {
+      this.floorTiltAngle = 0;
+    }
+
     // Run lightweight sleeping-aware 2D inelastic doll physics
     this._stepDollPhysics(safeDt, 3);
 
-    // Arm spread detector
+    // Arm spread & Jump/Clap shake detectors
     const lm = poses && poses.length > 0 ? poses[0] : null;
     const armCheck = checkArmsSpread(lm);
     this.armSpreadRatio = armCheck.ratio;
     if (!armCheck.spread) {
       this.armSpreadHold = Math.max(0, this.armSpreadHold - safeDt * 3);
       this.armDropArmed = true;
+    }
+
+    // A-1: Clap or Jump triggers Cabinet Shake
+    if (lm) {
+      const isClapping = checkArmsClap(lm);
+      if (isClapping && this.clapArmed) {
+        this.clapArmed = false;
+        this.triggerCabinetShake();
+      } else if (!isClapping) {
+        this.clapArmed = true;
+      }
+
+      if (isVisible(lm[11]) && isVisible(lm[12])) {
+        const shY = (lm[11].y + lm[12].y) * 0.5;
+        if (this.shoulderBaselineY === null) {
+          this.shoulderBaselineY = shY;
+        } else {
+          if (this.shoulderBaselineY - shY >= 0.048) {
+            this.triggerCabinetShake();
+          }
+          this.shoulderBaselineY += (shY - this.shoulderBaselineY) * Math.min(1, safeDt * 2.2);
+        }
+      }
     }
 
     if (this.clawState === ClawState.AIMING) {
@@ -1241,11 +1526,21 @@ export class ClawEngine {
       if (this.claw.y <= layout.clawHomeY) {
         this.claw.y = layout.clawHomeY;
         if (this.claw.heldDoll) {
+          // A-3: If player accidentally picked up the Bomb Doll, it detonates!
+          if (this.claw.heldDoll.specialType === 'BOMB') {
+            const bx = this.claw.x;
+            const by = this.claw.y + this.claw.heldOffsetY;
+            this.claw.heldDoll = null;
+            this.clawState = ClawState.RETURNING;
+            this.claw.stateTimer = 0;
+            this._triggerBombExplosion(bx, by);
+            return;
+          }
           this.clawState = ClawState.CARRY_MOVE;
           this.claw.moveStartX = this.claw.x;
           this.claw.dropTriggeredMidway = false;
-          // 30% chance to drop during horizontal carry move
-          this.claw.willDropMidway = this.rng() < MID_MOVE_DROP_PROB;
+          // 0% drop when carried with Golden Fever, otherwise 30% chance to drop!
+          this.claw.willDropMidway = this.claw.heldWithFever ? false : this.rng() < MID_MOVE_DROP_PROB;
           this.claw.midDropProgress = 0.15 + this.rng() * 0.45;
         } else {
           this.clawState = ClawState.RETURNING;
@@ -1349,7 +1644,11 @@ export class ClawEngine {
     const layout = this.getLayout();
 
     ctx.save();
-    if (this.shakeTimer > 0) {
+    if (this.cabinetShakeTimer > 0) {
+      const cabJoltX = Math.sin(this.elapsedTime * 52) * 11 * (this.cabinetShakeTimer / 0.65);
+      const cabJoltY = Math.cos(this.elapsedTime * 44) * 5 * (this.cabinetShakeTimer / 0.65);
+      ctx.translate(cabJoltX, cabJoltY);
+    } else if (this.shakeTimer > 0) {
       const mag = (this.shakeTimer / 0.25) * 9;
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
@@ -1533,10 +1832,19 @@ export class ClawEngine {
     ctx.fillStyle = '#38bdf8';
     ctx.fillText('🎁 EXIT', layout.chuteCenterX, chuteTop + 22);
 
-    ctx.fillStyle = 'rgba(236, 72, 153, 0.24)';
+    // Tilting Pit Floor Cushion (A-4: slopes gently from Level 2+)
+    ctx.save();
+    const floorCx = (layout.pitLeft + layout.pitRight) * 0.5;
+    const floorCy = layout.pitFloorY + 6;
+    ctx.translate(floorCx, floorCy);
+    if (this.floorTiltAngle !== 0) {
+      ctx.rotate(this.floorTiltAngle);
+    }
+    ctx.fillStyle = this.level >= 2 ? 'rgba(168, 85, 247, 0.34)' : 'rgba(236, 72, 153, 0.24)';
     ctx.beginPath();
-    ctx.roundRect(layout.pitLeft - 4, layout.pitFloorY - 8, layout.pitRight - layout.pitLeft + 8, 28, 10);
+    ctx.roundRect(-(layout.pitRight - layout.pitLeft) * 0.5 - 4, -14, layout.pitRight - layout.pitLeft + 8, 28, 10);
     ctx.fill();
+    ctx.restore();
     ctx.restore();
   }
 
@@ -1610,10 +1918,10 @@ export class ClawEngine {
     ctx.roundRect(-9, -29, 18, 6, 3);
     ctx.fill();
 
-    // Linkage turret housing
-    ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 3;
+    // Linkage turret housing (Golden glow when Fever is active!)
+    ctx.fillStyle = this.feverCharges > 0 ? '#fde047' : '#facc15';
+    ctx.strokeStyle = this.feverCharges > 0 ? '#f97316' : '#1e293b';
+    ctx.lineWidth = this.feverCharges > 0 ? 4 : 3;
     ctx.beginPath();
     ctx.roundRect(-26, -14, 52, 22, 9);
     ctx.fill();
@@ -1751,6 +2059,77 @@ export class ClawEngine {
     ctx.beginPath();
     ctx.ellipse(0, ry * 0.88, rx * 0.82, ry * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Special Cases: Golden Fever Capsule & Bomb Doll!
+    if (doll.kind === 'CAPSULE') {
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-rx, -4, rx * 2, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '900 18px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#b45309';
+      ctx.fillText('★', 0, 6);
+      ctx.restore();
+      return;
+    }
+
+    if (doll.kind === 'BOMB') {
+      // Sizzling bomb fuse & sparks
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(4, -ry * 0.85);
+      ctx.quadraticCurveTo(14, -ry * 1.15, 22, -ry * 1.05);
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(22, -ry * 1.05, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(22, -ry * 1.05, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Angry glowing eyes & fuse tag
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(-9, -4, 4.5, 0, Math.PI * 2);
+      ctx.arc(9, -4, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '900 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText('💣 DANGER', 0, ry * 0.6);
+      ctx.restore();
+      return;
+    }
 
     // Back-layer appendages: ears, horns, tentacles, spikes
     if (doll.kind === 'BUNNY') {
@@ -2183,21 +2562,23 @@ export class ClawEngine {
     ctx.roundRect(barX, barY, barW * Math.max(0.05, progress), barH, 7);
     ctx.fill();
 
-    ctx.font = '800 13px system-ui, sans-serif';
+    ctx.font = '800 12.5px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+    const feverTxt = this.feverCharges > 0 ? ` · ⚡피버x${this.feverCharges}` : '';
+    const shakeTxt = ` · 🙌흔들기x${this.shakeCharges}`;
     const statusTxt =
       this.clawState === ClawState.AIMING
-        ? '🙂 머리: 좌우 이동 · 🙌 양팔 벌리기: 하강!'
-        : '🏗️ 물리 집게 작동 중... (70% 잡기 · 30% 낙하)';
+        ? `LV.${this.level} · 🙂좌우 / 🙌팔벌려 하강${feverTxt}${shakeTxt}`
+        : `LV.${this.level} · 🏗️ 작동 중 (${this.feverCharges > 0 ? '⚡100%' : '70%'} 잡기)${feverTxt}${shakeTxt}`;
     ctx.strokeText(statusTxt, barX + barW + 12, barY + 12);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = this.feverCharges > 0 ? '#fde047' : '#f8fafc';
     ctx.fillText(statusTxt, barX + barW + 12, barY + 12);
 
     ctx.textAlign = 'right';
-    ctx.font = '900 15px system-ui, sans-serif';
-    const rightTxt = `🧸 획득 ${this.caughtCount}`;
+    ctx.font = '900 14px system-ui, sans-serif';
+    const rightTxt = `🧸 획득 ${this.caughtCount} · 🏷️세트 ${this.achievedSets.size}/3`;
     ctx.strokeText(rightTxt, layout.cabRight - 14, barY + 12);
     ctx.fillStyle = '#fde047';
     ctx.fillText(rightTxt, layout.cabRight - 14, barY + 12);

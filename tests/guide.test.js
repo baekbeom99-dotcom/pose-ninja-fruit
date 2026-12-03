@@ -69,8 +69,14 @@ function runTests() {
 
   const clawTitles = getPostureGuideForMode('CLAW_MACHINE').cards.map((c) => c.title).join('|');
   assert(
-    clawTitles.includes('머리') && clawTitles.includes('양팔'),
-    'CLAW_MACHINE guide shows head left/right aiming & both-arms spread drop controls'
+    clawTitles.includes('머리') && clawTitles.includes('양팔') && clawTitles.includes('박수'),
+    'CLAW_MACHINE guide shows head left/right aiming, both-arms spread drop, and clap/jump shake controls'
+  );
+
+  const moleTitles = getPostureGuideForMode('WHACK_A_MOLE').cards.map((c) => c.title).join('|');
+  assert(
+    moleTitles.includes('내리치기') && moleTitles.includes('폭탄'),
+    'WHACK_A_MOLE guide shows downward hand smash & bomb avoidance controls'
   );
 
   assert(Object.keys(MODE_POSTURE_GUIDES).length === modes.length, 'Every CONFIG.MODES entry has its own isolated guide');

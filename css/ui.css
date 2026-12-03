@@ -333,6 +333,12 @@
   box-shadow: 0 0 22px rgba(244, 114, 182, 0.65);
 }
 
+.game-mode-tab[data-mode="WHACK_A_MOLE"].active {
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.92) 0%, rgba(202, 138, 4, 0.92) 100%);
+  border-color: #4ade80;
+  box-shadow: 0 0 22px rgba(74, 222, 128, 0.6);
+}
+
 .mouth-submode-row {
   display: flex;
   gap: 8px;

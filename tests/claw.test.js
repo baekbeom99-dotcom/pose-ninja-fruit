@@ -2,12 +2,14 @@ import { CONFIG } from '../js/config.js';
 import {
   CLAW_DOLL_TYPES,
   CLAW_GRIP_HALF_WIDTH,
+  CLAW_SPECIAL_ITEMS,
   ClawEngine,
   ClawState,
   GRAB_SUCCESS_PROB,
   MID_MOVE_DROP_PROB,
   MIN_DOLL_COVERAGE,
   PLUSH_RESTITUTION,
+  checkArmsClap,
   checkArmsSpread,
   computeDollCoverage
 } from '../js/game/claw/clawEngine.js';
@@ -342,7 +344,89 @@ function runTests() {
   }
   assert(goEng.state === 'GAMEOVER' && isGameOver === true, 'Reaching 0 lives triggers GAMEOVER callback');
 
-  // 11. Headless render test across all 14 doll varieties (including Fuggler, Monchhichi, Usahana) & shelves
+  // 11. A-1 ~ A-5 Arcade Mechanics Tests
+  // A-1: Clap & Jump shake dislodges dolls and wakes pile
+  assert(
+    checkArmsClap([
+      ...new Array(11).fill(null),
+      { x: 0.4, y: 0.5, visibility: 0.99 },
+      { x: 0.6, y: 0.5, visibility: 0.99 },
+      null,
+      null,
+      { x: 0.48, y: 0.55, visibility: 0.99 },
+      { x: 0.52, y: 0.55, visibility: 0.99 }
+    ]) === true,
+    'checkArmsClap detects wrists coming together cleanly'
+  );
+
+  const gimmickEng = new ClawEngine(1280, 720, null, {
+    playClawDrop: () => {},
+    playClawGrab: () => {},
+    playClawSlip: () => {},
+    playClawWin: () => {},
+    playClawShake: () => {},
+    playClawFever: () => {},
+    playClawBomb: () => {}
+  });
+  gimmickEng.start();
+  assert(
+    gimmickEng.dolls.some((d) => d.specialType === 'FEVER') &&
+      gimmickEng.dolls.some((d) => d.specialType === 'BOMB'),
+    'Pit spawns Golden Fever Capsule & Bomb Doll hazard among regular dolls'
+  );
+
+  const prevCharges = gimmickEng.shakeCharges;
+  assert(gimmickEng.triggerCabinetShake() === true && gimmickEng.shakeCharges === prevCharges - 1, 'A-1 Cabinet shake consumes charge and jolts dolls');
+
+  // A-2: Golden Fever Capsule gives 2 guaranteed 100%-grab / 0%-drop fever tries (even with 0.99 & 0.01 rng!)
+  gimmickEng.chuteDolls = []; // clear any prize knocked loose by previous shake test
+  gimmickEng.score = 0;
+  gimmickEng._awardCaughtDoll({ ...CLAW_SPECIAL_ITEMS.GOLDEN_CAPSULE, x: 500, y: 500 });
+  assert(gimmickEng.feverCharges === 2, 'A-2 Golden Capsule grants 2 Fever charges');
+  const caughtBeforeFeverDrop = gimmickEng.caughtCount;
+  gimmickEng.rng = makeSeqRng([0.99, 0.01], 0.99); // Normally 0.99 fails 70% grab & 0.01 triggers 30% drop!
+  const gLayout = gimmickEng.getLayout();
+  gimmickEng.dolls = [{ ...CLAW_DOLL_TYPES[0], x: gLayout.pitRight - 60, y: gLayout.pitFloorY - 40 }];
+  gimmickEng.claw.x = gLayout.pitRight - 60;
+  gimmickEng.clawState = ClawState.AIMING;
+  gimmickEng.triggerDrop();
+  for (let i = 0; i < 450; i++) {
+    gimmickEng.update(0.02, performance.now(), null, null, true);
+    if (gimmickEng.clawState === ClawState.AIMING && gimmickEng.chuteDolls.length === 0) break;
+  }
+  assert(
+    gimmickEng.feverCharges === 1 && gimmickEng.caughtCount === caughtBeforeFeverDrop + 1,
+    `A-2 Active Fever guarantees 100% grab and 0% mid-carry drop even under worst RNG rolls (fever=${gimmickEng.feverCharges}, caught=${gimmickEng.caughtCount})`
+  );
+
+  // A-3: Bomb Doll explosion deducts 1 life and scatters pile
+  const livesBeforeBomb = gimmickEng.lives;
+  gimmickEng._triggerBombExplosion(gimmickEng.width * 0.5, gLayout.pitFloorY - 40);
+  assert(gimmickEng.lives === livesBeforeBomb - 1, 'A-3 Bomb explosion deducts 1 life');
+
+  // A-4: Level 2+ enables tilting floor
+  gimmickEng.caughtCount = 4;
+  gimmickEng.level = 2;
+  gimmickEng.elapsedTime = 1.2;
+  gimmickEng.update(0.02, performance.now(), null, null, true);
+  assert(Math.abs(gimmickEng.floorTiltAngle) > 0.01, 'A-4 Level 2+ tilts the pit floor dynamically');
+
+  // A-5: Set Bonuses (Trio Unique: Fuggler + Monchhichi + Usahana)
+  gimmickEng.lives = 2;
+  gimmickEng.caughtDolls = [
+    CLAW_DOLL_TYPES.find((d) => d.kind === 'FUGGLER'),
+    CLAW_DOLL_TYPES.find((d) => d.kind === 'MONCHHICHI')
+  ];
+  const scoreBeforeSet = gimmickEng.score;
+  gimmickEng._awardCaughtDoll({ ...CLAW_DOLL_TYPES.find((d) => d.kind === 'USAHANA'), x: 500, y: 500 });
+  assert(
+    gimmickEng.achievedSets.has('TRIO_UNIQUE') &&
+      gimmickEng.score >= scoreBeforeSet + 310 + 500 &&
+      gimmickEng.lives === gimmickEng.maxLives,
+    'A-5 Completing Fuggler + Monchhichi + Usahana trio grants +500 bonus and full heart restore'
+  );
+
+  // 12. Headless render test across all 14 doll varieties + special capsule/bomb & fever claw
   const renderEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
   renderEng.start();
   renderEng.dolls = CLAW_DOLL_TYPES.map((spec, idx) => ({ ...spec, x: 520 + (idx % 6) * 60, y: 580 }));

@@ -139,6 +139,10 @@ class App {
         this.gameEngine.clawEngine.setPointerX(x);
       }
 
+      if (this.gameEngine && this.gameEngine.gameMode === 'WHACK_A_MOLE') {
+        this.gameEngine.moleEngine.setPointerPos(x, y);
+      }
+
       if (!isDown) return;
       const now = performance.now();
       // Inject into P1 Right Blade as pointer emulation
@@ -179,6 +183,16 @@ class App {
         if (e.code === 'Space' || e.code === 'ArrowDown') {
           e.preventDefault();
           this.gameEngine.clawEngine.triggerDrop();
+        } else if (e.code === 'KeyS' || e.code === 'KeyJ') {
+          e.preventDefault();
+          this.gameEngine.clawEngine.triggerCabinetShake();
+        }
+      }
+      if (this.gameEngine && this.gameEngine.gameMode === 'WHACK_A_MOLE' && this.gameEngine.state === 'PLAYING') {
+        const keyMap = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, KeyQ: 0, KeyW: 1, KeyE: 2, KeyA: 3, KeyS: 4, KeyD: 5 };
+        if (e.code in keyMap) {
+          e.preventDefault();
+          this.gameEngine.moleEngine.whackHole(keyMap[e.code]);
         }
       }
     });
@@ -222,6 +236,12 @@ class App {
         }
         return;
       }
+      if (this.gameEngine && this.gameEngine.gameMode === 'WHACK_A_MOLE' && this.gameEngine.state === 'PLAYING') {
+        if (!e.target.closest('button')) {
+          this.gameEngine.moleEngine.whackAt(e.clientX, e.clientY);
+        }
+        return;
+      }
       isDown = true;
       handlePointerMove(e.clientX, e.clientY);
     });
@@ -261,6 +281,12 @@ class App {
         if (!e.target.closest('button') && e.touches.length > 0) {
           this.gameEngine.clawEngine.setPointerX(e.touches[0].clientX);
           this.gameEngine.clawEngine.triggerDrop();
+        }
+        return;
+      }
+      if (this.gameEngine && this.gameEngine.gameMode === 'WHACK_A_MOLE' && this.gameEngine.state === 'PLAYING') {
+        if (!e.target.closest('button') && e.touches.length > 0) {
+          this.gameEngine.moleEngine.whackAt(e.touches[0].clientX, e.touches[0].clientY);
         }
         return;
       }

@@ -16,6 +16,7 @@ import { UmbrellaEngine } from './umbrella/umbrellaEngine.js';
 import { BreakoutEngine } from './breakout/breakoutEngine.js';
 import { MouthEngine } from './mouth/mouthEngine.js';
 import { ClawEngine } from './claw/clawEngine.js';
+import { MoleEngine } from './mole/moleEngine.js';
 import { FaceTracker } from '../camera/faceTracker.js';
 import { soundManager } from '../audio/soundManager.js';
 
@@ -163,6 +164,18 @@ export class GameEngine {
       this.lives = lives;
     };
 
+    // Whack-A-Mole Mode Subsystem ("🔨 두더지 잡기")
+    this.moleEngine = new MoleEngine(this.width, this.height, this.ui, soundManager);
+    this.moleEngine.onGameOver = () => {
+      this.triggerGameOver();
+    };
+    this.moleEngine.onScore = (score) => {
+      this.p1Score = score;
+    };
+    this.moleEngine.onLivesChanged = (lives) => {
+      this.lives = lives;
+    };
+
     this._bindFruitCallbacks();
     this._setupResizeHandler();
     this._bindUIExit();
@@ -290,6 +303,9 @@ export class GameEngine {
       if (this.clawEngine) {
         this.clawEngine.resize(w, h);
       }
+      if (this.moleEngine) {
+        this.moleEngine.resize(w, h);
+      }
     };
 
     window.addEventListener('resize', resize);
@@ -338,6 +354,10 @@ export class GameEngine {
       this.clawEngine.stop();
       this.clawEngine.reset();
     }
+    if (this.moleEngine) {
+      this.moleEngine.stop();
+      this.moleEngine.reset();
+    }
     this.fruitManager.reset();
     this.particles.clear();
     this.ui.updateScores(0, 0, this.isTwoPlayerMode);
@@ -357,7 +377,8 @@ export class GameEngine {
       [CONFIG.MODES.UMBRELLA]: this.umbrellaEngine,
       [CONFIG.MODES.BREAKOUT]: this.breakoutEngine,
       [CONFIG.MODES.MOUTH_CATCH]: this.mouthEngine,
-      [CONFIG.MODES.CLAW_MACHINE]: this.clawEngine
+      [CONFIG.MODES.CLAW_MACHINE]: this.clawEngine,
+      [CONFIG.MODES.WHACK_A_MOLE]: this.moleEngine
     };
   }
 
@@ -573,6 +594,15 @@ export class GameEngine {
     if (this.gameMode === CONFIG.MODES.CLAW_MACHINE) {
       if (this.state === GameState.PLAYING) {
         this.clawEngine.update(dt, currentTime, poses, this.lastHeadPose, CONFIG.CANVAS.MIRROR);
+      }
+      this.lastPoses = poses;
+      return;
+    }
+
+    // Whack-A-Mole Mode Update Loop (Left & Right Hand Mallet Smash)
+    if (this.gameMode === CONFIG.MODES.WHACK_A_MOLE) {
+      if (this.state === GameState.PLAYING) {
+        this.moleEngine.update(dt, currentTime, poses, CONFIG.CANVAS.MIRROR);
       }
       this.lastPoses = poses;
       return;
