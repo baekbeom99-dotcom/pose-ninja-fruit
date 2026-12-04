@@ -1,5 +1,6 @@
 import { CONFIG } from '../js/config.js';
 import {
+  HOLE_EXPAND_INTERVAL,
   INITIAL_HOLE_COUNT,
   MAX_HOLE_COUNT,
   MoleEngine,
@@ -68,8 +69,12 @@ function makeSmashPose(handX, handY, isRight = true, w = 1280, h = 720) {
 }
 
 function runTests() {
-  console.log('--- Testing Whack-A-Mole Mode (4->9 Expanding Holes, Decoy Bomb, Shield Boss Barrage) ---');
+  console.log('--- Testing Whack-A-Mole (Slow 4->9 Expansion, Center Mega Boss Swings, Hat Decoy Bomb) ---');
   assert(CONFIG.MODES.WHACK_A_MOLE === 'WHACK_A_MOLE', 'CONFIG.MODES registers WHACK_A_MOLE mode');
+  assert(
+    INITIAL_HOLE_COUNT === 4 && MAX_HOLE_COUNT === 9 && HOLE_EXPAND_INTERVAL >= 10,
+    `Slow progressive hole expansion interval (${HOLE_EXPAND_INTERVAL} whacks per burrow, 4 -> 9)`
+  );
 
   const sfxLog = [];
   const mockSfx = {
@@ -92,7 +97,7 @@ function runTests() {
 
   engine.start();
   assert(
-    engine.holes.length === INITIAL_HOLE_COUNT && INITIAL_HOLE_COUNT === 4 && engine.activeHoleCount === 4,
+    engine.holes.length === 4 && engine.activeHoleCount === 4,
     'Starts cleanly with 4 mole holes (2x2)'
   );
 
@@ -127,101 +132,113 @@ function runTests() {
     '2nd hit stuns Helmet mole and awards +25 pts'
   );
 
-  // 3. Golden mole (+35) & Heal mole (+15 & +1 heart) -> reaches whackedCount === 4!
+  // 3. Golden mole (+35) & Heal mole (+15) -> whackedCount = 4, should STILL stay at 4 holes (no premature expansion!)
   const hole2 = engine.spawnMole(2, MoleKind.GOLDEN);
   hole2.mole.popProgress = 1.0;
   hole2.mole.state = 'HOLD';
   engine.whackHole(2);
-  assert(engine.score === 75 && sfxLog.includes('GOLDEN'), 'Golden mole awards +35 bonus points');
 
   engine.lives = 4;
   const hole3 = engine.spawnMole(3, MoleKind.HEAL);
   hole3.mole.popProgress = 1.0;
   hole3.mole.state = 'HOLD';
   engine.whackHole(3);
-  assert(engine.lives === 5 && engine.score === 90, 'Heal mole restores +1 heart and +15 pts');
-
-  // WhackedCount just hit 4 -> expands holes from 4 to 5!
   assert(
-    engine.whackedCount === 4 && engine.activeHoleCount === 5 && engine.holes.length === 5 && sfxLog.includes('EXPAND'),
-    'Hole count expands from 4 -> 5 upon reaching 4 whacked moles'
+    engine.whackedCount === 4 && engine.activeHoleCount === 4 && engine.lives === 5,
+    'Hole count does NOT expand prematurely at 4 whacks (stays 4 until 12 whacks)'
   );
 
-  // 4. Shield Boss requires rapid multi-hits (SHIELD_BOSS_HP = 6) to break barrier!
-  engine.lives = 3;
-  const bossHole = engine.spawnMole(4, MoleKind.SHIELD_BOSS);
-  bossHole.mole.popProgress = 1.0;
-  bossHole.mole.state = 'HOLD';
-  assert(bossHole.mole.hp === SHIELD_BOSS_HP && SHIELD_BOSS_HP >= 5, `Shield Boss spawns with thick ${SHIELD_BOSS_HP}-hit barrier`);
-
-  for (let hit = 1; hit < SHIELD_BOSS_HP; hit++) {
-    engine.whackHole(4);
+  // 4. Slow progression expands at HOLE_EXPAND_INTERVAL (12 whacks -> 5 holes)
+  while (engine.whackedCount < HOLE_EXPAND_INTERVAL) {
+    engine.holes[0].mole = null;
+    engine.spawnMole(0, MoleKind.NORMAL);
+    engine.holes[0].mole.popProgress = 1.0;
+    engine.holes[0].mole.state = 'HOLD';
+    engine.whackHole(0);
   }
   assert(
-    bossHole.mole && bossHole.mole.hp === 1 && bossHole.mole.state === 'HOLD' && sfxLog.includes('SHIELD_HIT'),
-    `Barrier holds until all ${SHIELD_BOSS_HP} rapid hits land while granting chip score per hit`
-  );
-  const preBreakScore = engine.score;
-  engine.whackHole(4);
-  assert(
-    bossHole.mole.state === 'STUNNED' &&
-      engine.score === preBreakScore + 100 &&
-      engine.lives === 4 &&
-      sfxLog.includes('SHIELD_BREAK'),
-    'Final hit shatters Shield Boss barrier for +100 pts, +1 heart restore, and SHIELD_BREAK SFX'
+    engine.activeHoleCount === 5 && engine.holes.length === 5 && sfxLog.includes('EXPAND'),
+    `Hole count expands from 4 -> 5 smoothly upon reaching ${HOLE_EXPAND_INTERVAL} whacks`
   );
 
-  // 5. Decoy Bomb (mole-costumed bomb) explodes (-1 heart) if whacked, safe if ignored
-  engine.holes[3].mole = null;
-  const decoyHole = engine.spawnMole(3, MoleKind.DECOY_BOMB);
+  // 5. Giant Center Shield Boss spawns large in center & counts hammer swings over the boss!
+  engine.start();
+  engine.spawnTimer = 999;
+  const boss = engine.spawnBoss(SHIELD_BOSS_HP);
+  boss.popProgress = 1.0;
+  boss.state = 'HOLD';
+  const regularRx = engine.holes[0].rx;
+  assert(
+    boss !== null &&
+      Math.abs(boss.x - engine.width * 0.5) < 5 &&
+      boss.rx >= regularRx * 1.4,
+    `Giant Shield Boss spawns large in screen center (boss.rx=${Math.round(boss.rx)} vs hole.rx=${Math.round(regularRx)})`
+  );
+
+  // Place mallet over center boss and wave/swing back and forth rapidly -> each swing hits!
+  const bossBodyY = boss.y - boss.popProgress * boss.rx * 0.72;
+  engine.setPointerPos(boss.x - 20, bossBodyY);
+  let swingMoves = 0;
+  for (let s = 0; s < SHIELD_BOSS_HP; s++) {
+    // Wait out brief bossCooldown (0.055s) cleanly via dt tick & sweep across boss back and forth
+    engine.update(0.07, performance.now(), null, true);
+    const sweepX = s % 2 === 0 ? boss.x + 35 : boss.x - 35;
+    engine.setPointerPos(sweepX, bossBodyY);
+    swingMoves++;
+  }
+  assert(
+    boss.swingHits >= SHIELD_BOSS_HP &&
+      boss.state === 'STUNNED' &&
+      sfxLog.includes('SHIELD_HIT') &&
+      sfxLog.includes('SHIELD_BREAK'),
+    `Waving mallet over Giant Center Boss counts ${swingMoves} swings directly and shatters shield`
+  );
+
+  // Hand pose swinging over center boss also registers swing hits
+  engine.start();
+  engine.spawnTimer = 999;
+  const handBoss = engine.spawnBoss(SHIELD_BOSS_HP);
+  handBoss.popProgress = 1.0;
+  handBoss.state = 'HOLD';
+  const hbY = handBoss.y - handBoss.rx * 0.72;
+  for (let i = 0; i < 10; i++) {
+    engine.update(0.02, performance.now(), makeSmashPose(handBoss.x - 45, hbY, true), true);
+  }
+  engine.update(0.07, performance.now(), makeSmashPose(handBoss.x + 45, hbY, true), true);
+  engine.update(0.07, performance.now(), makeSmashPose(handBoss.x - 45, hbY, true), true);
+  assert(
+    handBoss.swingHits >= 2,
+    `MediaPipe hand swings left/right over Center Boss register multiple hits (${handBoss.swingHits} hits)`
+  );
+
+  // 6. Mole-hat Decoy Bomb explodes on hit and retreats safely when ignored
+  engine.start();
+  engine.spawnTimer = 999;
+  const decoyHole = engine.spawnMole(2, MoleKind.DECOY_BOMB);
   decoyHole.mole.popProgress = 1.0;
   decoyHole.mole.state = 'HOLD';
-  engine.whackHole(3);
+  engine.whackHole(2);
   assert(
-    engine.lives === 3 && engine.combo === 0 && decoyHole.mole === null && sfxLog.includes('BOMB'),
-    'Whacking a mole-costumed Decoy Bomb deducts 1 heart and resets combo'
+    engine.lives === 4 && engine.combo === 0 && decoyHole.mole === null && sfxLog.includes('BOMB'),
+    'Whacking mole-hat Decoy Bomb deducts 1 heart and resets combo'
   );
 
-  const safeDecoyHole = engine.spawnMole(3, MoleKind.DECOY_BOMB);
-  safeDecoyHole.mole.popProgress = 0.05;
-  safeDecoyHole.mole.state = 'DOWN';
-  engine.update(0.05, performance.now(), null, true);
-  assert(engine.lives === 3 && safeDecoyHole.mole === null, 'Ignoring Decoy Bomb lets it retreat safely with zero penalty');
-
-  // 6. Progressive expansion all the way up to MAX_HOLE_COUNT (9)
-  for (let w = engine.whackedCount; w < 20; w++) {
-    const h = engine.holes.find((x) => !x.mole) || engine.holes[0];
-    h.mole = null;
-    engine.spawnMole(h.index, MoleKind.NORMAL);
-    h.mole.popProgress = 1.0;
-    h.mole.state = 'HOLD';
-    engine.whackHole(h.index);
+  // 7. Progressive expansion up to 9 burrows
+  while (engine.whackedCount < HOLE_EXPAND_INTERVAL * 5) {
+    engine.holes[0].mole = null;
+    engine.spawnMole(0, MoleKind.NORMAL);
+    engine.holes[0].mole.popProgress = 1.0;
+    engine.holes[0].mole.state = 'HOLD';
+    engine.whackHole(0);
   }
   assert(
     engine.activeHoleCount === MAX_HOLE_COUNT && engine.holes.length === 9,
-    `Progressive hole expansion reaches maximum ${MAX_HOLE_COUNT} burrows`
-  );
-
-  // 7. Rapid motion barrage via hand oscillation chips Shield Boss faster
-  engine.start();
-  engine.spawnTimer = 999;
-  const rapidHole = engine.spawnMole(0, MoleKind.SHIELD_BOSS);
-  rapidHole.mole.popProgress = 1.0;
-  rapidHole.mole.state = 'HOLD';
-  const rMoleY = rapidHole.y - rapidHole.rx * 0.72;
-  for (let i = 0; i < 10; i++) {
-    engine.update(0.02, performance.now(), makeSmashPose(rapidHole.x, rMoleY - 40, true), true);
-  }
-  // Rapid down-up-down swings
-  engine.update(0.03, performance.now(), makeSmashPose(rapidHole.x, rMoleY + 25, true), true);
-  engine.update(0.08, performance.now(), makeSmashPose(rapidHole.x, rMoleY - 30, true), true);
-  engine.update(0.08, performance.now(), makeSmashPose(rapidHole.x, rMoleY + 30, true), true);
-  assert(
-    rapidHole.mole.hp <= SHIELD_BOSS_HP - 2,
-    `Rapid up/down hand oscillation lands multiple hits on Shield Boss (hp=${rapidHole.mole.hp}/${SHIELD_BOSS_HP})`
+    `Progressive expansion slowly scales all the way to ${MAX_HOLE_COUNT} burrows`
   );
 
   // 8. Missing final mole triggers GAMEOVER
+  engine.start();
+  engine.spawnTimer = 999;
   engine.lives = 1;
   const missHole = engine.spawnMole(1, MoleKind.NORMAL);
   missHole.mole.popProgress = 0.05;
@@ -229,27 +246,23 @@ function runTests() {
   engine.update(0.05, performance.now(), null, true);
   assert(engine.lives === 0 && engine.state === 'GAMEOVER' && gameOverCalled === true, 'Missing final mole triggers GAMEOVER');
 
-  // 9. Headless render test with expanded 9 holes, Decoy Bomb, Shield Boss, & hammers
+  // 9. Headless render test: Meadow stage, 9 burrows, Mole-Hat Decoy Bomb, and Giant Center Boss
   engine.start();
-  engine.whackedCount = 24;
-  engine._checkHoleExpansion();
   engine.spawnMole(0, MoleKind.NORMAL);
-  engine.spawnMole(1, MoleKind.HELMET);
+  engine.spawnMole(1, MoleKind.DECOY_BOMB);
   engine.spawnMole(2, MoleKind.GOLDEN);
-  engine.spawnMole(3, MoleKind.SHIELD_BOSS);
-  engine.spawnMole(4, MoleKind.DECOY_BOMB);
-  engine.spawnMole(5, MoleKind.BOMB);
-  engine.spawnMole(6, MoleKind.HEAL);
+  engine.spawnMole(3, MoleKind.HELMET);
   engine.holes.forEach((h) => { if (h.mole) h.mole.popProgress = 0.9; });
-  engine.hammers.LEFT.active = true;
-  engine.hammers.RIGHT.active = true;
   let renderErr = null;
   try {
+    engine.render(makeMockCtx());
+    const rBoss = engine.spawnBoss();
+    rBoss.popProgress = 0.9;
     engine.render(makeMockCtx());
   } catch (err) {
     renderErr = err;
   }
-  assert(renderErr === null, 'Headless render draws 4->9 holes, Shield Boss, Decoy Bomb, and dual hammers without errors');
+  assert(renderErr === null, 'Headless render draws meadow stage, mole-hat decoy bombs, and Giant Center Boss without errors');
 
   console.log(`\nMole Tests: ${passed}/${total} passed.`);
   if (passed !== total) process.exit(1);

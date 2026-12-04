@@ -369,11 +369,11 @@ export const MODE_POSTURE_GUIDES = {
   },
   WHACK_A_MOLE: {
     title: '🔨 두더지 잡기 자세 가이드',
-    desc: '두더지가 올라온 구멍 위로 양손 뿅망치를 내려치세요! 방어막 두더지는 마구 연타!',
+    desc: '일반 구멍은 내리치기, 화면 중앙 거대 보스는 보스 위에서 망치를 마구 휘두르세요!',
     cards: [
       {
-        title: '양손 위→아래 내리치기 & 방어막 연타 (🔨)',
-        desc: '목표 구멍 위에서 손을 아래로 내리면 스매시! 🛡️ 방어막 보스가 나오면 양손으로 빠르게 마구 두드리세요!',
+        title: '양손 내리치기 & 보스 위 휘두르기 (🔨)',
+        desc: '구멍 위로 손을 내려쳐 잡으세요! 중앙에 거대 보스가 뜨면 망치를 대고 빠르게 좌우·상하로 휘둘러 방어막을 깨세요!',
         svg: makeStickSvg(`
           <circle cx="50" cy="24" r="8" fill="#4ade80"/>
           <line x1="50" y1="32" x2="50" y2="64" stroke="#4ade80" stroke-width="4" stroke-linecap="round"/>
@@ -386,8 +386,8 @@ export const MODE_POSTURE_GUIDES = {
         `)
       },
       {
-        title: '폭탄 & 두더지 탈 쓴 폭탄 = 멈춤! (💣🎭)',
-        desc: '폭탄이나 두더지 탈을 쓰고 심지가 타는 위장 폭탄은 절대 때리지 말고 들어가게 두세요!',
+        title: '폭탄 & 두더지 모자 쓴 폭탄 = 멈춤! (💣🎭)',
+        desc: '검은 폭탄 위에 갈색 두더지 모자를 얹은 위장 폭탄과 일반 폭탄은 때리지 말고 들어가게 두세요!',
         svg: makeStickSvg(`
           <ellipse cx="50" cy="78" rx="28" ry="10" fill="#78350f"/>
           <circle cx="50" cy="54" r="18" fill="#1e293b" stroke="#ef4444" stroke-width="3"/>

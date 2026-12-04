@@ -1,19 +1,13 @@
 /**
  * Whack-A-Mole Mode Core Engine ("🔨 두더지 잡기")
  *
- * Controls:
+ * Progression & Controls:
+ *   - Starts at 4 holes (2x2) and expands slowly every 12 whacks (HOLE_EXPAND_INTERVAL = 12) up to 9 holes (3x3)
  *   - MediaPipe Pose tracks both hands (Left & Right toy mallets) in mirrored coordinates
- *   - Downward smash motion (vy >= 165) bonks regular moles; rapid up-down smash shakes down Shield Bosses!
- *   - Mouse move aims + Click/Touch or keys 1-9 / Q,W,E,A,S,D,Z,X,C smash holes cleanly without webcam
- *
- * Progression & Mole Varieties:
- *   - Starts with 4 burrows (2x2) and expands progressively up to 9 burrows (3x3) as moles are whacked!
- *   - NORMAL: Standard goofy mole (+10 pts)
- *   - GOLDEN: Shiny crown golden mole (+35 pts)
- *   - HELMET: Hard-hat mole requiring 2 hits (1st breaks helmet +5, 2nd bonks +25)
- *   - SHIELD_BOSS: Glowing energy-shield giant mole requiring rapid multi-hits (6 hits) to shatter (+100 & +1❤️)
- *   - HEAL: Pink heart mole (+1❤️ & +15 pts)
- *   - BOMB & DECOY_BOMB (Mole-costumed Bomb): DO NOT HIT! (-1❤️ & resets combo; safe if ignored)
+ *   - Regular holes: downward smash motion (vy >= 165) or click/touch/keys 1-9 bonks popped moles
+ *   - Giant Center Shield Boss: rises large in screen center; hold mallet over the boss and wave/swing
+ *     rapidly (every swing stroke counted directly!) to shatter its shield!
+ *   - Decoy Bomb: unmistakable black bomb body wearing a brown mole-face hat on top — DO NOT HIT!
  */
 
 import { soundManager } from '../../audio/soundManager.js';
@@ -30,7 +24,8 @@ export const MoleKind = {
 
 export const INITIAL_HOLE_COUNT = 4;
 export const MAX_HOLE_COUNT = 9;
-export const SHIELD_BOSS_HP = 6;
+export const HOLE_EXPAND_INTERVAL = 12; // Slowly expands 1 burrow per 12 whacks (12, 24, 36, 48, 60)
+export const SHIELD_BOSS_HP = 10; // Number of hammer swings over center boss to shatter barrier
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -58,18 +53,25 @@ export class MoleEngine {
     this.feverTimer = 0;
     this.elapsedTime = 0;
     this.spawnTimer = 0.6;
+    this.nextBossAtWhacks = 8; // First mega boss wave around 8 whacks, then every ~14
     this.shakeTimer = 0;
 
     this.holes = [];
+    this.boss = null; // Dedicated large center Shield Boss entity
     this.particles = [];
     this.floatingTexts = [];
+    this.swingTrails = [];
 
     this.hammers = {
-      LEFT: { x: width * 0.32, y: height * 0.55, prevY: height * 0.55, vy: 0, active: false, swingTimer: 0, cooldown: 0 },
-      RIGHT: { x: width * 0.68, y: height * 0.55, prevY: height * 0.55, vy: 0, active: false, swingTimer: 0, cooldown: 0 }
+      LEFT: this._makeHammer(width * 0.32, height * 0.55),
+      RIGHT: this._makeHammer(width * 0.68, height * 0.55)
     };
 
     this.pointerPos = null;
+
+    this._cachedGradKey = '';
+    this._cachedLawnGrad = null;
+    this._cachedSkyGrad = null;
 
     this.onScore = () => {};
     this.onLivesChanged = () => {};
@@ -78,9 +80,24 @@ export class MoleEngine {
     this.reset();
   }
 
-  /**
-   * Generates balanced burrow coordinates for `count` active holes (4 up to 9).
-   */
+  _makeHammer(x, y) {
+    return {
+      x,
+      y,
+      prevX: x,
+      prevY: y,
+      vx: 0,
+      vy: 0,
+      active: false,
+      swingTimer: 0,
+      cooldown: 0,
+      bossSwingDist: 0,
+      bossCooldown: 0,
+      lastSwingSignX: 0,
+      lastSwingSignY: 0
+    };
+  }
+
   getHolePositions(count = this.activeHoleCount || INITIAL_HOLE_COUNT) {
     const w = this.width;
     const h = this.height;
@@ -102,8 +119,8 @@ export class MoleEngine {
     }
 
     const numRows = rowsDistribution.length;
-    const topY = numRows === 2 ? clamp(h * 0.43, 200, 320) : clamp(h * 0.34, 175, 255);
-    const botY = clamp(h * 0.78, 380, h - 110);
+    const topY = numRows === 2 ? clamp(h * 0.45, 220, 335) : clamp(h * 0.37, 195, 275);
+    const botY = clamp(h * 0.79, 390, h - 108);
     const rowSpan = Math.max(120, botY - topY);
 
     const holeRx = clamp(w * (numRows === 3 ? 0.056 : 0.066), 48, 82);
@@ -153,8 +170,8 @@ export class MoleEngine {
   }
 
   _checkHoleExpansion() {
-    // Expand every 4 whacked moles: 4 -> 5 -> 6 -> 7 -> 8 -> 9 max!
-    const targetCount = Math.min(MAX_HOLE_COUNT, INITIAL_HOLE_COUNT + Math.floor(this.whackedCount / 4));
+    // Much gentler progression: +1 burrow every HOLE_EXPAND_INTERVAL (12) whacked moles
+    const targetCount = Math.min(MAX_HOLE_COUNT, INITIAL_HOLE_COUNT + Math.floor(this.whackedCount / HOLE_EXPAND_INTERVAL));
     if (targetCount > this.activeHoleCount) {
       this.activeHoleCount = targetCount;
       this._syncHoleLayouts();
@@ -163,9 +180,9 @@ export class MoleEngine {
         this._spawnBurst(newest.x, newest.y, '#4ade80', 16, 180);
       }
       this._spawnFloatingText(
-        `🕳️ 구멍 확장! (${this.activeHoleCount}개 구멍!)`,
+        `🕳️ 새 두더지 굴 오픈! (${this.activeHoleCount}개 구멍!)`,
         this.width * 0.5,
-        150,
+        145,
         '#4ade80',
         1.3
       );
@@ -178,7 +195,13 @@ export class MoleEngine {
   resize(width, height) {
     this.width = width;
     this.height = height;
+    this._cachedGradKey = '';
     this._syncHoleLayouts();
+    if (this.boss) {
+      this.boss.x = width * 0.5;
+      this.boss.y = clamp(height * 0.58, 280, height - 160);
+      this.boss.rx = clamp(width * 0.125, 108, 154);
+    }
   }
 
   reset() {
@@ -189,14 +212,17 @@ export class MoleEngine {
     this.combo = 0;
     this.feverTimer = 0;
     this.elapsedTime = 0;
-    this.spawnTimer = 0.5;
+    this.spawnTimer = 0.55;
+    this.nextBossAtWhacks = 8;
     this.shakeTimer = 0;
+    this.boss = null;
     this.particles = [];
     this.floatingTexts = [];
+    this.swingTrails = [];
     this.pointerPos = null;
 
-    this.hammers.LEFT = { x: this.width * 0.32, y: this.height * 0.55, prevY: this.height * 0.55, vy: 0, active: false, swingTimer: 0, cooldown: 0 };
-    this.hammers.RIGHT = { x: this.width * 0.68, y: this.height * 0.55, prevY: this.height * 0.55, vy: 0, active: false, swingTimer: 0, cooldown: 0 };
+    this.hammers.LEFT = this._makeHammer(this.width * 0.32, this.height * 0.55);
+    this.hammers.RIGHT = this._makeHammer(this.width * 0.68, this.height * 0.55);
 
     this.holes = [];
     this._syncHoleLayouts();
@@ -218,10 +244,20 @@ export class MoleEngine {
 
   setPointerPos(x, y) {
     if (x == null || y == null) return;
+    const h = this.hammers.RIGHT;
+    const dx = x - h.x;
+    const dy = y - h.y;
     this.pointerPos = { x, y };
-    this.hammers.RIGHT.x = x;
-    this.hammers.RIGHT.y = y;
-    this.hammers.RIGHT.active = true;
+    h.prevX = h.x;
+    h.prevY = h.y;
+    h.x = x;
+    h.y = y;
+    h.active = true;
+
+    // Allow shaking the mouse right over the center Shield Boss to count swings directly!
+    if (this.state === 'PLAYING' && this.boss && this.boss.state !== 'STUNNED') {
+      this._processBossSwingInput(h, Math.hypot(dx, dy), dx, dy);
+    }
   }
 
   whackAt(x, y) {
@@ -233,11 +269,18 @@ export class MoleEngine {
     h.active = true;
     h.swingTimer = 0.22;
     h.cooldown = 0.05;
+    this._addSwingTrail(x, y, '#fde047');
+
+    if (this.boss && this._isPointOverBoss(x, y)) {
+      this._hitBoss(h);
+      return true;
+    }
     return this._checkHammerStrike(x, y, h);
   }
 
   whackHole(holeIndex) {
     if (this.state !== 'PLAYING') return false;
+    // Key smash while center boss is active also hits boss cleanly if Space/5/Enter or center key
     const hole = this.holes[holeIndex];
     if (!hole) return false;
     return this.whackAt(hole.x, hole.y - 24);
@@ -245,16 +288,64 @@ export class MoleEngine {
 
   _pickRandomMoleKind() {
     const r = this.rng();
-    if (r < 0.44) return MoleKind.NORMAL;
-    if (r < 0.59) return MoleKind.HELMET;
-    if (r < 0.70) return MoleKind.GOLDEN;
-    if (r < 0.80) return MoleKind.SHIELD_BOSS;
+    if (r < 0.48) return MoleKind.NORMAL;
+    if (r < 0.65) return MoleKind.HELMET;
+    if (r < 0.77) return MoleKind.GOLDEN;
     if (r < 0.88) return MoleKind.DECOY_BOMB;
     if (r < 0.94) return MoleKind.BOMB;
     return MoleKind.HEAL;
   }
 
+  /**
+   * Spawns the giant Shield Boss in the center of the screen!
+   */
+  spawnBoss(hpOverride = SHIELD_BOSS_HP) {
+    if (this.boss) return this.boss;
+    const bossRx = clamp(this.width * 0.125, 108, 154);
+    const bossY = clamp(this.height * 0.58, 280, this.height - 160);
+
+    // Clear active hole moles gently so player focuses cleanly on center Boss Raid
+    for (const h of this.holes) {
+      h.mole = null;
+    }
+
+    this.boss = {
+      kind: MoleKind.SHIELD_BOSS,
+      x: this.width * 0.5,
+      y: bossY,
+      rx: bossRx,
+      ry: bossRx * 0.42,
+      hp: hpOverride,
+      maxHp: hpOverride,
+      popProgress: 0.08,
+      state: 'UP',
+      timer: 0,
+      stayDuration: 6.2, // Generous window to wave mallet over boss and shatter shield
+      dizzyTimer: 0,
+      shieldFlash: 0,
+      swingHits: 0
+    };
+    this.shakeTimer = 0.35;
+    this._spawnFloatingText(
+      `🚨 거대 방어막 보스 등장! 위에서 망치를 ${hpOverride}번 휘두르세요!`,
+      this.width * 0.5,
+      138,
+      '#38bdf8',
+      1.25
+    );
+    if (this.sound && typeof this.sound.playMoleHoleExpand === 'function') {
+      this.sound.playMoleHoleExpand();
+    }
+    return this.boss;
+  }
+
   spawnMole(holeIdx = null, kindOverride = null) {
+    if (kindOverride === MoleKind.SHIELD_BOSS) {
+      return this.spawnBoss();
+    }
+    // Don't clutter with regular moles while center mega boss is up
+    if (this.boss && !kindOverride) return null;
+
     const emptyHoles = this.holes.filter((h) => !h.mole);
     if (emptyHoles.length === 0) return null;
 
@@ -266,18 +357,15 @@ export class MoleEngine {
     }
 
     const kind = kindOverride || this._pickRandomMoleKind();
-    const speedFactor = Math.max(0.58, 1.0 - this.elapsedTime / 150);
+    const speedFactor = Math.max(0.58, 1.0 - this.elapsedTime / 160);
     let stayDuration = 2.05 * speedFactor;
     let hp = 1;
 
     if (kind === MoleKind.GOLDEN) {
-      stayDuration = 1.25 * speedFactor;
+      stayDuration = 1.28 * speedFactor;
     } else if (kind === MoleKind.HELMET) {
       hp = 2;
       stayDuration = 2.6 * speedFactor;
-    } else if (kind === MoleKind.SHIELD_BOSS) {
-      hp = SHIELD_BOSS_HP;
-      stayDuration = 4.3 * speedFactor; // Ample time for rapid multi-whack barrage!
     } else if (kind === MoleKind.BOMB || kind === MoleKind.DECOY_BOMB) {
       stayDuration = 1.85 * speedFactor;
     } else if (kind === MoleKind.HEAL) {
@@ -292,8 +380,7 @@ export class MoleEngine {
       state: 'UP',
       timer: 0,
       stayDuration,
-      dizzyTimer: 0,
-      shieldFlash: 0
+      dizzyTimer: 0
     };
     return hole;
   }
@@ -315,6 +402,99 @@ export class MoleEngine {
     };
   }
 
+  _isPointOverBoss(hx, hy) {
+    const b = this.boss;
+    if (!b || b.state === 'STUNNED' || b.popProgress < 0.2) return false;
+    const bossBodyY = b.y - b.popProgress * b.rx * 0.72;
+    const hitR = b.rx * 1.48;
+    return Math.hypot(hx - b.x, hy - bossBodyY) <= hitR;
+  }
+
+  /**
+   * Counts individual hammer swings performed while holding the mallet over the Shield Boss!
+   * Supports both rapid oscillation reversals AND continuous swing distance accumulation.
+   */
+  _processBossSwingInput(hammer, moveDist, dx, dy) {
+    if (!this.boss || this.boss.state === 'STUNNED' || hammer.bossCooldown > 0) return false;
+    if (!this._isPointOverBoss(hammer.x, hammer.y)) {
+      hammer.bossSwingDist = 0;
+      return false;
+    }
+
+    const sx = Math.abs(dx) > 5 ? Math.sign(dx) : 0;
+    const sy = Math.abs(dy) > 5 ? Math.sign(dy) : 0;
+    const reversedX = sx !== 0 && hammer.lastSwingSignX !== 0 && sx !== hammer.lastSwingSignX;
+    const reversedY = sy !== 0 && hammer.lastSwingSignY !== 0 && sy !== hammer.lastSwingSignY;
+
+    if (sx !== 0) hammer.lastSwingSignX = sx;
+    if (sy !== 0) hammer.lastSwingSignY = sy;
+
+    hammer.bossSwingDist += moveDist;
+
+    if ((reversedX || reversedY || hammer.bossSwingDist >= 30) && moveDist >= 6) {
+      hammer.bossSwingDist = 0;
+      hammer.bossCooldown = 0.055;
+      hammer.swingTimer = 0.16;
+      this._hitBoss(hammer);
+      return true;
+    }
+    return false;
+  }
+
+  _hitBoss(hammer) {
+    const b = this.boss;
+    if (!b || b.state === 'STUNNED') return;
+    const hitY = b.y - b.popProgress * b.rx * 0.75;
+
+    b.hp--;
+    b.swingHits++;
+    b.shieldFlash = 0.14;
+    this._addSwingTrail(hammer ? hammer.x : b.x, hammer ? hammer.y : hitY, '#38bdf8');
+
+    if (b.hp > 0) {
+      const chipPts = this.feverTimer > 0 ? 20 : 10;
+      this._addScore(chipPts);
+      this._spawnBurst(b.x, hitY - 12, '#38bdf8', 9, 190);
+      this._spawnFloatingText(
+        `💥 ${b.swingHits}회 휘두름! (${b.hp} 남음)`,
+        b.x + (this.rng() - 0.5) * 60,
+        hitY - 52,
+        '#38bdf8',
+        1.15
+      );
+      if (this.sound && typeof this.sound.playMoleShieldHit === 'function') this.sound.playMoleShieldHit();
+      return;
+    }
+
+    // Shield shattered!
+    b.state = 'STUNNED';
+    b.dizzyTimer = 0.45;
+    this.whackedCount++;
+    this.combo++;
+    this.shakeTimer = 0.45;
+
+    if (this.lives < this.maxLives) {
+      this.lives++;
+      this.onLivesChanged(this.lives);
+      if (this.ui) {
+        this.ui.updateLives(this.lives, this.maxLives);
+        if (typeof this.ui.showHeal === 'function') this.ui.showHeal();
+      }
+    }
+
+    const totalPts = (this.feverTimer > 0 ? 2 : 1) * 150;
+    this._addScore(totalPts);
+    this._spawnBurst(b.x, hitY, '#fde047', 28, 260);
+    this._spawnBurst(b.x, hitY, '#38bdf8', 18, 210);
+    this._spawnFloatingText(`🛡️💥 거대 보스 격파!! +${totalPts} & +1❤️`, b.x, hitY - 40, '#fde047', 1.38);
+    if (this.sound && typeof this.sound.playMoleShieldBreak === 'function') this.sound.playMoleShieldBreak();
+    this._checkHoleExpansion();
+  }
+
+  _addSwingTrail(x, y, color = '#fde047') {
+    this.swingTrails.push({ x, y, color, life: 0.22, maxLife: 0.22, r: 34 });
+  }
+
   _updateHammers(poses, dt, mirror = true) {
     const lm = poses && poses.length > 0 ? poses[0] : null;
     const pairs = [
@@ -326,30 +506,34 @@ export class MoleEngine {
       const h = this.hammers[p.key];
       if (h.swingTimer > 0) h.swingTimer = Math.max(0, h.swingTimer - dt);
       if (h.cooldown > 0) h.cooldown = Math.max(0, h.cooldown - dt);
+      if (h.bossCooldown > 0) h.bossCooldown = Math.max(0, h.bossCooldown - dt);
 
       if (lm) {
         const pt = this._extractHandPos(lm, p.wr, p.idx, mirror);
         if (pt) {
+          h.prevX = h.x;
           h.prevY = h.y;
           h.x += (pt.x - h.x) * Math.min(1, dt * 28);
           h.y += (pt.y - h.y) * Math.min(1, dt * 28);
-          h.vy = (h.y - h.prevY) / Math.max(0.001, dt);
+          const dx = h.x - h.prevX;
+          const dy = h.y - h.prevY;
+          h.vx = dx / Math.max(0.001, dt);
+          h.vy = dy / Math.max(0.001, dt);
           h.active = true;
 
-          // Rapid shake/pummel allowed on Shield Boss (|vy| >= 115), crisp downward smash on normal moles (vy >= 165)
-          const overShieldBoss = this.holes.some((hole) => {
-            const m = hole.mole;
-            if (!m || m.kind !== MoleKind.SHIELD_BOSS || m.state === 'STUNNED') return false;
-            const moleY = hole.y - m.popProgress * hole.rx * 0.72;
-            return Math.hypot(h.x - hole.x, h.y - moleY) <= hole.rx * 1.25;
-          });
+          // If Center Boss is active, count rapid mallet swings right over the boss!
+          if (this.boss && this.boss.state !== 'STUNNED') {
+            this._processBossSwingInput(h, Math.hypot(dx, dy), dx, dy);
+            continue;
+          }
 
-          const smashTriggered = overShieldBoss ? Math.abs(h.vy) >= 115 : h.vy >= 165;
-          if (smashTriggered && h.cooldown <= 0) {
-            h.swingTimer = 0.2;
+          // Standard holes: downward smash motion triggers strike
+          if (h.vy >= 165 && h.cooldown <= 0) {
+            h.swingTimer = 0.22;
             const struck = this._checkHammerStrike(h.x, h.y, h);
             if (struck) {
-              h.cooldown = overShieldBoss ? 0.06 : 0.16;
+              h.cooldown = 0.16;
+              this._addSwingTrail(h.x, h.y, p.key === 'LEFT' ? '#38bdf8' : '#fb7185');
             }
           }
           continue;
@@ -386,7 +570,6 @@ export class MoleEngine {
     if (!m) return;
     const hitY = hole.y - m.popProgress * hole.rx * 0.75;
 
-    // Bomb or Mole-costumed Decoy Bomb -> explodes on hit!
     if (m.kind === MoleKind.BOMB || m.kind === MoleKind.DECOY_BOMB) {
       const wasDecoy = m.kind === MoleKind.DECOY_BOMB;
       hole.mole = null;
@@ -398,7 +581,7 @@ export class MoleEngine {
       if (this.ui) this.ui.updateLives(this.lives, this.maxLives);
       this._spawnBurst(hole.x, hitY, '#ef4444', 22, 250);
       this._spawnFloatingText(
-        wasDecoy ? '🎭💥 앗! 두더지 탈 쓴 폭탄! -1❤️' : '💥 폭탄 펑! -1❤️',
+        wasDecoy ? '🎭💥 앗! 모자 쓴 폭탄! -1❤️' : '💥 폭탄 펑! -1❤️',
         hole.x,
         hitY - 26,
         '#ef4444',
@@ -413,20 +596,7 @@ export class MoleEngine {
     }
 
     m.hp--;
-
-    // Shield Boss still has barrier layers left -> chip score + rapid hit flash!
-    if (m.kind === MoleKind.SHIELD_BOSS && m.hp > 0) {
-      m.shieldFlash = 0.14;
-      const chipPts = this.feverTimer > 0 ? 16 : 8;
-      this._addScore(chipPts);
-      this._spawnBurst(hole.x, hitY - 12, '#38bdf8', 8, 170);
-      this._spawnFloatingText(`🛡️ 방어막 ${m.hp} 남음! 마구 두드려! +${chipPts}`, hole.x, hitY - 34, '#38bdf8', 1.08);
-      if (this.sound && typeof this.sound.playMoleShieldHit === 'function') this.sound.playMoleShieldHit();
-      return;
-    }
-
     if (m.hp > 0) {
-      // Helmet knocked off! +5 chip points
       const pts = this.feverTimer > 0 ? 10 : 5;
       this._addScore(pts);
       this._spawnBurst(hole.x, hitY - 14, '#facc15', 10, 160);
@@ -435,7 +605,6 @@ export class MoleEngine {
       return;
     }
 
-    // Stunned & defeated!
     m.state = 'STUNNED';
     m.dizzyTimer = 0.28;
     this.whackedCount++;
@@ -452,21 +621,7 @@ export class MoleEngine {
     let label = 'BONK!';
     let color = '#4ade80';
 
-    if (m.kind === MoleKind.SHIELD_BOSS) {
-      basePts = 100;
-      label = '🛡️💥 방어막 격파!';
-      color = '#38bdf8';
-      this.shakeTimer = 0.35;
-      if (this.lives < this.maxLives) {
-        this.lives++;
-        this.onLivesChanged(this.lives);
-        if (this.ui) {
-          this.ui.updateLives(this.lives, this.maxLives);
-          if (typeof this.ui.showHeal === 'function') this.ui.showHeal();
-        }
-      }
-      if (this.sound && typeof this.sound.playMoleShieldBreak === 'function') this.sound.playMoleShieldBreak();
-    } else if (m.kind === MoleKind.GOLDEN) {
+    if (m.kind === MoleKind.GOLDEN) {
       basePts = 35;
       label = '👑 GOLDEN';
       color = '#fde047';
@@ -495,11 +650,10 @@ export class MoleEngine {
 
     const totalPts = basePts * mult;
     this._addScore(totalPts);
-    this._spawnBurst(hole.x, hitY, color, m.kind === MoleKind.SHIELD_BOSS ? 24 : 14, 210);
+    this._spawnBurst(hole.x, hitY, color, 14, 210);
     const comboStr = this.combo >= 3 ? ` (${this.combo}🔥)` : '';
     this._spawnFloatingText(`${label} +${totalPts}${comboStr}`, hole.x, hitY - 26, color, 1.2);
 
-    // Check if hole count expands (4 -> 5 -> ... -> 9)!
     this._checkHoleExpansion();
   }
 
@@ -508,7 +662,6 @@ export class MoleEngine {
     if (!m) return;
     hole.mole = null;
 
-    // Bombs, Decoy Bombs, and Heal moles vanish harmlessly when ignored!
     if (m.kind === MoleKind.BOMB || m.kind === MoleKind.DECOY_BOMB || m.kind === MoleKind.HEAL) return;
 
     this.combo = 0;
@@ -517,6 +670,22 @@ export class MoleEngine {
     this.shakeTimer = 0.25;
     if (this.ui) this.ui.updateLives(this.lives, this.maxLives);
     this._spawnFloatingText('💨 놓쳤다! -1❤️', hole.x, hole.y - 40, '#fca5a5', 1.1);
+    if (this.sound && typeof this.sound.playClawSlip === 'function') this.sound.playClawSlip();
+
+    if (this.lives <= 0) {
+      this.state = 'GAMEOVER';
+      this.onGameOver();
+    }
+  }
+
+  _handleMissedBoss() {
+    this.boss = null;
+    this.combo = 0;
+    this.lives = Math.max(0, this.lives - 1);
+    this.onLivesChanged(this.lives);
+    this.shakeTimer = 0.35;
+    if (this.ui) this.ui.updateLives(this.lives, this.maxLives);
+    this._spawnFloatingText('😤 보스가 도망갔다! -1❤️', this.width * 0.5, this.height * 0.45, '#fca5a5', 1.25);
     if (this.sound && typeof this.sound.playClawSlip === 'function') this.sound.playClawSlip();
 
     if (this.lives <= 0) {
@@ -564,14 +733,19 @@ export class MoleEngine {
   _updateEffects(dt) {
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - dt);
+    if (this.boss && this.boss.shieldFlash > 0) {
+      this.boss.shieldFlash = Math.max(0, this.boss.shieldFlash - dt);
+    }
 
     for (const hole of this.holes) {
       if (hole.spawnPopAnim > 0) {
         hole.spawnPopAnim = Math.max(0, hole.spawnPopAnim - dt * 2.5);
       }
-      if (hole.mole && hole.mole.shieldFlash > 0) {
-        hole.mole.shieldFlash = Math.max(0, hole.mole.shieldFlash - dt);
-      }
+    }
+
+    for (let i = this.swingTrails.length - 1; i >= 0; i--) {
+      this.swingTrails[i].life -= dt;
+      if (this.swingTrails[i].life <= 0) this.swingTrails.splice(i, 1);
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -599,19 +773,55 @@ export class MoleEngine {
 
     this.elapsedTime += safeDt;
 
-    // Update hand mallets & smash detection
     this._updateHammers(poses, safeDt, mirror);
 
-    // Pop-up spawner (accelerates smoothly with active holes & time)
+    // Center Boss State Machine
+    if (this.boss) {
+      const b = this.boss;
+      if (b.state === 'UP') {
+        b.popProgress += safeDt * 3.6;
+        if (b.popProgress >= 1.0) {
+          b.popProgress = 1.0;
+          b.state = 'HOLD';
+          b.timer = 0;
+        }
+      } else if (b.state === 'HOLD') {
+        b.timer += safeDt;
+        if (b.timer >= b.stayDuration) {
+          b.state = 'DOWN';
+        }
+      } else if (b.state === 'DOWN') {
+        b.popProgress -= safeDt * 3.6;
+        if (b.popProgress <= 0) {
+          this._handleMissedBoss();
+          if (this.state !== 'PLAYING') return;
+        }
+      } else if (b.state === 'STUNNED') {
+        b.dizzyTimer -= safeDt;
+        b.popProgress = Math.max(0, b.popProgress - safeDt * 2.2);
+        if (b.dizzyTimer <= 0) {
+          this.boss = null;
+        }
+      }
+      return;
+    }
+
+    // Trigger Giant Center Boss Raid periodically!
+    if (this.whackedCount >= this.nextBossAtWhacks) {
+      this.nextBossAtWhacks += 14;
+      this.spawnBoss();
+      return;
+    }
+
+    // Standard Mole Spawner
     this.spawnTimer -= safeDt;
     if (this.spawnTimer <= 0) {
       this.spawnMole();
-      const holeScale = Math.max(0.65, 1.0 - (this.activeHoleCount - INITIAL_HOLE_COUNT) * 0.06);
-      const baseInt = Math.max(0.42, (1.08 - Math.min(0.55, this.elapsedTime * 0.0075)) * holeScale);
+      const holeScale = Math.max(0.68, 1.0 - (this.activeHoleCount - INITIAL_HOLE_COUNT) * 0.055);
+      const baseInt = Math.max(0.45, (1.12 - Math.min(0.55, this.elapsedTime * 0.007)) * holeScale);
       this.spawnTimer = baseInt * (0.72 + this.rng() * 0.48);
     }
 
-    // Animate holes
     for (const hole of this.holes) {
       const m = hole.mole;
       if (!m) continue;
@@ -655,25 +865,43 @@ export class MoleEngine {
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
 
-    // 1. Sunny Garden Meadow Backdrop (semi-transparent so player sees camera silhouette!)
-    const lawnGrad = ctx.createLinearGradient(0, h * 0.22, 0, h);
-    lawnGrad.addColorStop(0, 'rgba(22, 101, 52, 0.46)');
-    lawnGrad.addColorStop(1, 'rgba(20, 83, 45, 0.78)');
-    ctx.fillStyle = lawnGrad;
-    ctx.beginPath();
-    ctx.roundRect(24, Math.max(108, h * 0.20), w - 48, h - Math.max(108, h * 0.20) - 18, 28);
-    ctx.fill();
+    // 1. Rich Stylized Meadow Stage + Wooden Fence Backdrop
+    this._renderMeadowStage(ctx, w, h);
 
-    // 2. Render active Mole Burrows (4 expanding up to 9!)
-    for (const hole of this.holes) {
-      this._renderHole(ctx, hole);
+    // 2. Render active Mole Burrows (dimmed gracefully if Giant Center Boss is active)
+    if (this.boss) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      for (const hole of this.holes) {
+        this._renderHole(ctx, hole);
+      }
+      ctx.restore();
+
+      // Render Giant Center Shield Boss front-and-center!
+      this._renderCenterBoss(ctx, this.boss, w);
+    } else {
+      for (const hole of this.holes) {
+        this._renderHole(ctx, hole);
+      }
     }
 
-    // 3. Render Left & Right Toy Mallets
+    // 3. Swing Starburst Arc Trails
+    for (const tr of this.swingTrails) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, tr.life / tr.maxLife);
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, tr.r * (1.35 - tr.life * 1.4), -0.9, 0.9);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Render Left & Right Toy Mallets
     this._renderHammer(ctx, this.hammers.LEFT, '#38bdf8', '#0284c7');
     this._renderHammer(ctx, this.hammers.RIGHT, '#fb7185', '#e11d48');
 
-    // 4. Particles & Popups
+    // 5. Particles & Popups
     for (const p of this.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -697,8 +925,139 @@ export class MoleEngine {
       ctx.restore();
     }
 
-    // 5. Bottom HUD
+    // 6. Bottom HUD
     this._renderHUD(ctx, w, h);
+
+    ctx.restore();
+  }
+
+  _renderMeadowStage(ctx, w, h) {
+    const boardTop = Math.max(106, h * 0.21);
+    const boardH = h - boardTop - 18;
+    const gradKey = `${w}_${h}`;
+    if (this._cachedGradKey !== gradKey) {
+      const lg = ctx.createLinearGradient(0, boardTop, 0, h);
+      lg.addColorStop(0, 'rgba(34, 197, 94, 0.42)');
+      lg.addColorStop(0.5, 'rgba(21, 128, 61, 0.56)');
+      lg.addColorStop(1, 'rgba(20, 83, 45, 0.80)');
+      this._cachedLawnGrad = lg;
+      this._cachedGradKey = gradKey;
+    }
+
+    // Wooden Fence Posts behind meadow top border
+    ctx.save();
+    ctx.fillStyle = 'rgba(146, 64, 14, 0.72)';
+    ctx.strokeStyle = 'rgba(69, 26, 3, 0.8)';
+    ctx.lineWidth = 2;
+    const postStep = Math.max(60, (w - 96) / 14);
+    for (let px = 48; px <= w - 56; px += postStep) {
+      ctx.beginPath();
+      ctx.roundRect(px, boardTop - 22, 16, 30, 5);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(180, 83, 9, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(36, boardTop - 10, w - 72, 10, 4);
+    ctx.fill();
+
+    // Main Lush Lawn Pad
+    ctx.fillStyle = this._cachedLawnGrad;
+    ctx.strokeStyle = 'rgba(134, 239, 172, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(24, boardTop, w - 48, boardH, 28);
+    ctx.fill();
+    ctx.stroke();
+
+    // Decorative Little Meadow Flowers in corners
+    const flowers = [
+      [76, boardTop + 42, '#fde047'],
+      [w - 78, boardTop + 46, '#f472b6'],
+      [82, h - 62, '#f472b6'],
+      [w - 84, h - 64, '#fde047']
+    ];
+    for (const [fx, fy, fc] of flowers) {
+      ctx.fillStyle = fc;
+      for (let p = 0; p < 5; p++) {
+        const ang = (Math.PI * 2 * p) / 5;
+        ctx.beginPath();
+        ctx.arc(fx + Math.cos(ang) * 7, fy + Math.sin(ang) * 7, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  _renderCenterBoss(ctx, boss, w) {
+    const { x, y, rx, ry } = boss;
+
+    ctx.save();
+    // Pulsing Danger Arena Ring beneath center boss burrow
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 6, rx * 1.45, ry * 1.55, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Giant Center Pit
+    ctx.fillStyle = '#0c0a09';
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx * 1.15, ry * 1.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (boss.popProgress > 0.02) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - rx * 1.7, y - rx * 2.5, rx * 3.4, rx * 2.5);
+      ctx.clip();
+
+      const bodyR = rx * 0.92;
+      const moleY = y + bodyR * 0.45 - boss.popProgress * (bodyR * 1.32);
+      this._renderMoleSprite(ctx, boss, x, moleY, bodyR);
+      ctx.restore();
+    }
+
+    // Thick Front Dirt Mound
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(x, y + ry * 0.72, rx * 1.22, ry * 0.52, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top Center Boss HP Raid Banner
+    if (boss.state !== 'STUNNED') {
+      const barW = Math.min(420, w * 0.52);
+      const bx = (w - barW) * 0.5;
+      const by = 82;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, barW, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      const ratio = clamp(boss.hp / boss.maxHp, 0, 1);
+      ctx.fillStyle = boss.shieldFlash > 0 ? '#ffffff' : '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(bx + 3, by + 3, Math.max(8, (barW - 6) * ratio), 14, 7);
+      ctx.fill();
+
+      ctx.font = '900 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`🛡️ 거대 보스 방어막 (${boss.hp}/${boss.maxHp}) — 보스 위에서 망치를 마구 휘두르세요!`, w * 0.5, by + 38);
+    }
 
     ctx.restore();
   }
@@ -711,6 +1070,14 @@ export class MoleEngine {
     ctx.translate(x, y);
     if (scalePop !== 1) ctx.scale(scalePop, scalePop);
     ctx.translate(-x, -y);
+
+    // Grassy tuft ring behind burrow
+    ctx.fillStyle = '#16a34a';
+    [-0.95, -0.5, 0.5, 0.95].forEach((gx) => {
+      ctx.beginPath();
+      ctx.arc(x + gx * rx, y - ry * 0.45, 7, Math.PI, 0);
+      ctx.fill();
+    });
 
     // Dark burrow opening
     ctx.fillStyle = '#1c1917';
@@ -725,23 +1092,29 @@ export class MoleEngine {
     if (mole && mole.popProgress > 0.02) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(x - rx * 1.35, y - rx * 2.1, rx * 2.7, rx * 2.1);
+      ctx.rect(x - rx * 1.4, y - rx * 2.2, rx * 2.8, rx * 2.2);
       ctx.clip();
 
-      const bodyR = mole.kind === MoleKind.SHIELD_BOSS ? rx * 0.78 : rx * 0.68;
+      const bodyR = rx * 0.70;
       const moleY = y + bodyR * 0.55 - mole.popProgress * (bodyR * 1.38);
       this._renderMoleSprite(ctx, mole, x, moleY, bodyR);
       ctx.restore();
     }
 
-    // Front dirt mound rim
+    // Front dirt mound rim + pebbles
     ctx.fillStyle = '#92400e';
     ctx.strokeStyle = '#451a03';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(x, y + ry * 0.65, rx * 1.05, ry * 0.44, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + ry * 0.65, rx * 1.06, ry * 0.44, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.arc(x - rx * 0.55, y + ry * 0.75, 4, 0, Math.PI * 2);
+    ctx.arc(x + rx * 0.48, y + ry * 0.72, 3.2, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -753,6 +1126,7 @@ export class MoleEngine {
       ctx.scale(1.16, 0.72);
     }
 
+    // 1. Plain Bomb Mole
     if (mole.kind === MoleKind.BOMB) {
       ctx.strokeStyle = '#d97706';
       ctx.lineWidth = 4;
@@ -781,26 +1155,86 @@ export class MoleEngine {
       return;
     }
 
-    // Decoy Bomb: looks like a mole wearing a zipped brown disguise over a dark red-rimmed bomb core!
-    const isDecoy = mole.kind === MoleKind.DECOY_BOMB;
-    if (isDecoy) {
-      // Peeking sizzling fuse sticking through the mole hood!
-      ctx.strokeStyle = '#d97706';
-      ctx.lineWidth = 3.5;
+    // 2. DECOY_BOMB: Unmistakable Black Iron Bomb wearing a Cute Mole-Face Cap on top!
+    if (mole.kind === MoleKind.DECOY_BOMB) {
+      // Side Fuse & Bright Spark sticking cleanly out from the black bomb body!
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(4, -r * 0.92);
-      ctx.quadraticCurveTo(14, -r * 1.24, 22, -r * 1.12);
+      ctx.moveTo(r * 0.65, -r * 0.12);
+      ctx.quadraticCurveTo(r * 1.08, -r * 0.38, r * 1.15, -r * 0.68);
       ctx.stroke();
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(22, -r * 1.12, 5.5, 0, Math.PI * 2);
+      ctx.arc(r * 1.15, -r * 0.68, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.arc(22, -r * 1.12, 2.5, 0, Math.PI * 2);
+      ctx.arc(r * 1.15, -r * 0.68, 3.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // Black Iron Bomb Body (unmistakable metallic bomb!)
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.18, r * 0.82, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bomb Danger Mark & Specular Metallic Highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.34, r * 0.02, r * 0.18, r * 0.1, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '900 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#f87171';
+      ctx.fillText('💣 DANGER', 0, r * 0.42);
+
+      // Cute Mole-Face Disguise Hat perched on top of the black bomb!
+      ctx.save();
+      ctx.translate(0, -r * 0.48);
+      // Brown mole cap brim & dome
+      ctx.fillStyle = '#b45309';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.68, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cap visor rim
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.76, r * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tiny mole eyes + rosy nose + snout drawn on the front of the cap!
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.14, r * 0.36, r * 0.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      [-1, 1].forEach((side) => {
+        ctx.beginPath();
+        ctx.arc(side * r * 0.24, -r * 0.34, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.18, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.restore();
+      return;
     }
 
+    // 3. Cute Moles (NORMAL, GOLDEN, HELMET, HEAL, GIANT SHIELD_BOSS)
     const bodyColor =
       mole.kind === MoleKind.GOLDEN
         ? '#facc15'
@@ -809,15 +1243,13 @@ export class MoleEngine {
           : mole.kind === MoleKind.HELMET
             ? '#a16207'
             : mole.kind === MoleKind.SHIELD_BOSS
-              ? '#4338ca'
-              : isDecoy
-                ? '#78350f' // Slightly darker costume brown with red rim danger hint
-                : '#b45309';
+              ? '#4f46e5'
+              : '#b45309';
 
     // Rounded Mole Body
     ctx.fillStyle = bodyColor;
-    ctx.strokeStyle = isDecoy ? '#ef4444' : '#451a03';
-    ctx.lineWidth = isDecoy ? 3.5 : 3;
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = mole.kind === MoleKind.SHIELD_BOSS ? 4 : 3;
     ctx.beginPath();
     ctx.arc(0, 0, r, Math.PI, 0);
     ctx.lineTo(r, r * 0.8);
@@ -826,63 +1258,79 @@ export class MoleEngine {
     ctx.fill();
     ctx.stroke();
 
-    // Decoy Bomb mask stitching line & peeking dark bomb slit!
-    if (isDecoy) {
-      ctx.strokeStyle = '#fca5a5';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.55, -r * 0.52);
-      ctx.lineTo(r * 0.55, -r * 0.52);
-      ctx.stroke();
-    }
+    // Soft forehead sheen
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.26, -r * 0.56, r * 0.28, r * 0.12, -0.3, 0, Math.PI * 2);
+    ctx.fill();
 
     // Cream Belly / Snout Patch
-    ctx.fillStyle = isDecoy ? '#fecaca' : '#fef3c7';
+    ctx.fillStyle = '#fef3c7';
     ctx.beginPath();
     ctx.ellipse(0, r * 0.14, r * 0.56, r * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Eyes
+    // Cute Gripping Paws clutching burrow rim!
+    ctx.fillStyle = '#fde68a';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2;
+    [-1, 1].forEach((side) => {
+      ctx.beginPath();
+      ctx.ellipse(side * r * 0.72, r * 0.55, r * 0.22, r * 0.15, side * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Expressive Eyes
     if (mole.state === 'STUNNED') {
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.8;
+      ctx.lineWidth = 3;
       [-1, 1].forEach((side) => {
         const ex = side * r * 0.34;
         const ey = -r * 0.24;
         ctx.beginPath();
-        ctx.moveTo(ex - 5, ey - 5);
-        ctx.lineTo(ex + 5, ey + 5);
-        ctx.moveTo(ex + 5, ey - 5);
-        ctx.lineTo(ex - 5, ey + 5);
+        ctx.moveTo(ex - 6, ey - 6);
+        ctx.lineTo(ex + 6, ey + 6);
+        ctx.moveTo(ex + 6, ey - 6);
+        ctx.lineTo(ex - 6, ey + 6);
         ctx.stroke();
       });
     } else {
-      ctx.fillStyle = isDecoy ? '#dc2626' : '#0f172a';
+      ctx.fillStyle = mole.kind === MoleKind.SHIELD_BOSS ? '#fde047' : '#0f172a';
       [-1, 1].forEach((side) => {
+        const ex = side * r * 0.34;
+        const ey = -r * 0.24;
         ctx.beginPath();
-        ctx.arc(side * r * 0.34, -r * 0.24, Math.max(4, r * 0.12), 0, Math.PI * 2);
+        ctx.arc(ex, ey, Math.max(4, r * 0.12), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(side * r * 0.34 - 2, -r * 0.24 - 2, Math.max(1.5, r * 0.045), 0, Math.PI * 2);
+        ctx.arc(ex - r * 0.04, ey - r * 0.04, Math.max(1.5, r * 0.045), 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = isDecoy ? '#dc2626' : '#0f172a';
+        ctx.fillStyle = mole.kind === MoleKind.SHIELD_BOSS ? '#fde047' : '#0f172a';
       });
-      if (isDecoy) {
-        // Sneaky furrowed brow over costume eyes!
-        ctx.strokeStyle = '#450a0a';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.5, -r * 0.44);
-        ctx.lineTo(-r * 0.16, -r * 0.32);
-        ctx.moveTo(r * 0.5, -r * 0.44);
-        ctx.lineTo(r * 0.16, -r * 0.32);
-        ctx.stroke();
-      }
     }
 
-    // Nose & Buck Tooth (or cheeky bomb grin)
-    ctx.fillStyle = isDecoy ? '#ef4444' : '#fb7185';
+    // Cheek Blush & Whiskers!
+    ctx.fillStyle = 'rgba(251, 113, 133, 0.55)';
+    [-1, 1].forEach((side) => {
+      ctx.beginPath();
+      ctx.ellipse(side * r * 0.52, -r * 0.04, r * 0.14, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 1.6;
+    [-1, 1].forEach((side) => {
+      [-0.04, 0.08].forEach((wy) => {
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.34, wy * r);
+        ctx.lineTo(side * r * 0.72, (wy - 0.04) * r);
+        ctx.stroke();
+      });
+    });
+
+    // Nose & Buck Tooth
+    ctx.fillStyle = '#fb7185';
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 0.18, r * 0.13, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -894,7 +1342,7 @@ export class MoleEngine {
     ctx.fill();
     ctx.stroke();
 
-    // Hat / Crown / Heart / Energy Shield Dome!
+    // Helmet / Crown / Heart / Giant Energy Shield Dome!
     if (mole.kind === MoleKind.HELMET && mole.hp >= 2) {
       ctx.fillStyle = '#facc15';
       ctx.strokeStyle = '#a16207';
@@ -904,6 +1352,10 @@ export class MoleEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-4, -r * 1.26, 8, r * 0.7, 3);
+      ctx.fill();
     } else if (mole.kind === MoleKind.GOLDEN) {
       ctx.fillStyle = '#fde047';
       ctx.strokeStyle = '#b45309';
@@ -922,31 +1374,21 @@ export class MoleEngine {
       ctx.textAlign = 'center';
       ctx.fillText('💖', 0, -r * 0.88);
     } else if (mole.kind === MoleKind.SHIELD_BOSS && mole.hp > 0) {
-      // Glowing Translucent Energy Shield Barrier + Remaining Hit Counter Bar!
-      const shieldAlpha = mole.shieldFlash > 0 ? 0.65 : 0.32;
+      const shieldAlpha = mole.shieldFlash > 0 ? 0.65 : 0.30;
       ctx.fillStyle = `rgba(56, 189, 248, ${shieldAlpha})`;
       ctx.strokeStyle = mole.shieldFlash > 0 ? '#ffffff' : '#38bdf8';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(0, -r * 0.1, r * 1.24, 0, Math.PI * 2);
+      ctx.arc(0, -r * 0.08, r * 1.24, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Remaining shield HP bar & count badge
-      const bw = r * 1.5;
-      const ratio = clamp(mole.hp / mole.maxHp, 0, 1);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      // Inner shield ring detail
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-bw * 0.5, -r * 1.48, bw, 11, 5);
-      ctx.fill();
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.roundRect(-bw * 0.5, -r * 1.48, bw * ratio, 11, 5);
-      ctx.fill();
-      ctx.font = '900 12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fde047';
-      ctx.fillText(`🛡️ x${mole.hp} 연타!`, 0, -r * 1.58);
+      ctx.arc(0, -r * 0.08, r * 1.12, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
     }
 
     ctx.restore();
@@ -956,21 +1398,28 @@ export class MoleEngine {
     if (!hammer.active) return;
     ctx.save();
     ctx.translate(hammer.x, hammer.y);
-    const swingRad = hammer.swingTimer > 0 ? -0.95 * (hammer.swingTimer / 0.22) : 0.22;
+    const swingRad = hammer.swingTimer > 0 ? -0.95 * (hammer.swingTimer / 0.20) : 0.22;
     ctx.rotate(swingRad);
 
     const isFever = this.feverTimer > 0;
     const scale = isFever ? 1.22 : 1.0;
     ctx.scale(scale, scale);
 
+    // Gripped Wooden Handle + Grip Tape
     ctx.fillStyle = '#f59e0b';
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(4, -6, 46, 12, 5);
+    ctx.roundRect(4, -6, 48, 12, 5);
     ctx.fill();
     ctx.stroke();
 
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(34, -6, 16, 12, 3);
+    ctx.fill();
+
+    // Big Squeaky Mallet Head
     ctx.fillStyle = isFever ? '#fde047' : primaryColor;
     ctx.strokeStyle = isFever ? '#f97316' : rimColor;
     ctx.lineWidth = 3.5;
@@ -979,7 +1428,7 @@ export class MoleEngine {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
     ctx.beginPath();
     ctx.roundRect(-16, -24, 20, 8, 4);
     ctx.fill();
@@ -994,16 +1443,21 @@ export class MoleEngine {
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
 
     ctx.textAlign = 'left';
-    const leftTxt =
-      this.feverTimer > 0
+    const leftTxt = this.boss
+      ? `🛡️ 거대 보스 출현! 망치를 보스 위에 대고 빠르게 휘두르세요! (${this.boss.hp} 남음)`
+      : this.feverTimer > 0
         ? `🔥 피버 2배!! (${this.feverTimer.toFixed(1)}s) · 콤보 ${this.combo}`
-        : `🔨 양손 내리치기 (🛡️방어막은 마구 연타!) · 콤보 ${this.combo}`;
+        : `🔨 양손 내리치기 · 콤보 ${this.combo}`;
     ctx.strokeText(leftTxt, 26, h - 22);
-    ctx.fillStyle = this.feverTimer > 0 ? '#fde047' : '#f8fafc';
+    ctx.fillStyle = this.boss || this.feverTimer > 0 ? '#fde047' : '#f8fafc';
     ctx.fillText(leftTxt, 26, h - 22);
 
     ctx.textAlign = 'right';
-    const rightTxt = `🕳️ 구멍 ${this.activeHoleCount}/${MAX_HOLE_COUNT} · 💥 격파 ${this.whackedCount} · 🎭탈쓴폭탄 조심!`;
+    const nextExpandIn =
+      this.activeHoleCount < MAX_HOLE_COUNT
+        ? ` (다음 구멍 ${HOLE_EXPAND_INTERVAL - (this.whackedCount % HOLE_EXPAND_INTERVAL)}마리)`
+        : '';
+    const rightTxt = `🕳️ 구멍 ${this.activeHoleCount}/${MAX_HOLE_COUNT}${nextExpandIn} · 💥 ${this.whackedCount}`;
     ctx.strokeText(rightTxt, w - 26, h - 22);
     ctx.fillStyle = '#fde047';
     ctx.fillText(rightTxt, w - 26, h - 22);

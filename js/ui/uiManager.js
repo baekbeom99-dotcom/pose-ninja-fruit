@@ -421,15 +421,15 @@ export class UIManager {
       if (this.btnModeMole) this.btnModeMole.classList.add('active');
       if (this.instructionModeDesc) {
         this.instructionModeDesc.innerHTML =
-          '🔨 <strong>두더지 잡기 모드</strong>: <strong>4개 구멍</strong>에서 시작해 두더지를 잡을수록 <strong>최대 9개 구멍</strong>까지 늘어납니다!';
+          '🔨 <strong>두더지 잡기 모드</strong>: <strong>4개 구멍</strong>에서 시작해 12마리마다 천천히 <strong>최대 9개 구멍</strong>까지 늘어납니다!';
       }
       if (this.instructionSpecial) {
         this.instructionSpecial.innerHTML =
-          '🛡️ <strong>방어막 보스 & 특수 두더지</strong>: 파란 <strong>방어막(x6)</strong>은 마구 연타해 깨고, 👑황금(+35)·⛑️헬멧(2타)·💖(+1❤️)을 노리세요!';
+          '🛡️ <strong>중앙 거대 보스 & 특수 두더지</strong>: 중앙에 <strong>대형 방어막 보스</strong>가 뜨면 망치를 보스 위에 대고 마구 휘둘러 깨세요!';
       }
       if (this.instructionTip1) {
         this.instructionTip1.innerHTML =
-          '🎭 <strong>두더지 탈 쓴 폭탄 주의!</strong>: 두더지 가면을 쓰고 심지가 탄 <strong>위장 폭탄</strong>·💣폭탄을 때리면 <code>-1❤️</code>! 때리지 마세요!';
+          '🎭 <strong>두더지 모자 쓴 폭탄 주의!</strong>: 검은 폭탄 위에 두더지 모자를 얹은 <strong>위장 폭탄</strong>·💣폭탄을 때리면 <code>-1❤️</code>!';
       }
       if (this.instructionTip2) {
         this.instructionTip2.innerHTML =
@@ -698,8 +698,8 @@ export class UIManager {
         sub: '70% 잡기 · 박수/점프로 통 흔들기 · 황금캡슐 100% 피버 · 뽑으면 +1❤️!'
       },
       WHACK_A_MOLE: {
-        title: '🔨 양손으로 내리치기! (4→9개 구멍 확장!)',
-        sub: '🛡️방어막 두더지는 마구 연타! · 🎭두더지 탈 쓴 폭탄은 피하세요!'
+        title: '🔨 양손 내리치기! (중앙 보스 위에서 휘두르기!)',
+        sub: '🛡️중앙 대형 보스는 위에 망치를 대고 휘둘러 격파! · 💣모자 쓴 폭탄 주의!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',
