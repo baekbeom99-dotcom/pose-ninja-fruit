@@ -38,6 +38,8 @@ export const PLUSH_RESTITUTION = 0.0; // Plush dolls are soft cotton — complet
 export const SHELF_PET_TARGET_RADIUS = 24; // Uniform normalized size for all caught dolls on both L/R shelves
 export const FLYING_CENTER_MATCH_DIST = 22; // Exact claw-center match distance to capture a flying object to collection
 export const FLYING_COLLISION_RADIUS = 50; // Off-center collision radius for Lv2+ flying hazard disruption
+export const FLYING_CARRY_DISRUPT_PROB = 0.15; // Very rare chance (15%) to interfere during GRABBING / CARRY phases
+export const FLYING_SNATCH_PROB = 0.12; // Very rare chance (12%) to snatch heart; primary role is DESCENDING claw bump!
 
 export const CLAW_DOLL_TYPES = ALL_THEMED_DOLL_TYPES;
 
@@ -1465,7 +1467,8 @@ export class ClawEngine {
   }
 
   /**
-   * Ensures Level 2+ flying disruptors matching the active stage theme are populated.
+   * Ensures Level 2+ flying disruptors matching the active stage theme are populated
+   * at a restrained arcade frequency (1 active at Lv2-4, periodic passes with rest intervals).
    */
   _syncFlyingHazards(forceReset = false) {
     if (this.level < 2) {
@@ -1476,7 +1479,7 @@ export class ClawEngine {
       this.flyingHazards = [];
       this.hazardRespawnTimer = 0;
     }
-    const desiredCount = Math.min(2, this.level - 1);
+    const desiredCount = this.level >= 5 ? 2 : 1;
     if (this.flyingHazards.length >= desiredCount || this.hazardRespawnTimer > 0) return;
 
     const layout = this.getLayout();
@@ -1487,10 +1490,10 @@ export class ClawEngine {
 
     while (this.flyingHazards.length < desiredCount) {
       const idx = this.flyingHazards.length;
-      const fromLeft = idx % 2 === 0;
-      const startX = fromLeft ? layout.pitLeft + 36 : layout.pitRight - 36;
-      const baseY = clamp(layout.railY + 118 + idx * 62, layout.railY + 90, layout.pitFloorY - 140);
-      const speed = 128 + idx * 24 + Math.min(48, (this.level - 2) * 12);
+      const fromLeft = this.rng() < 0.5 ? idx % 2 === 0 : idx % 2 !== 0;
+      const startX = fromLeft ? layout.pitLeft + 30 : layout.pitRight - 30;
+      const baseY = clamp(layout.railY + 122 + idx * 58, layout.railY + 95, layout.pitFloorY - 140);
+      const speed = 96 + idx * 18 + Math.min(30, (this.level - 2) * 8);
       this.flyingHazards.push({
         id: `${spec.id}_${idx}_${Math.floor(this.rng() * 10000)}`,
         ...spec,
@@ -1500,10 +1503,11 @@ export class ClawEngine {
         baseY,
         vx: fromLeft ? speed : -speed,
         phase: idx * 1.7 + this.rng() * 1.5,
-        amp: 24 + this.rng() * 16,
-        freq: 2.3 + this.rng() * 1.1,
+        amp: 20 + this.rng() * 14,
+        freq: 2.0 + this.rng() * 0.9,
         hitCooldown: 0,
-        disruptMode: idx % 2 === 0 ? 'BUMP' : 'SNATCH'
+        passesRemaining: 2,
+        disruptMode: this.rng() < FLYING_SNATCH_PROB ? 'SNATCH' : 'BUMP'
       });
     }
   }
@@ -1524,18 +1528,35 @@ export class ClawEngine {
     const minY = layout.railY + 88;
     const maxY = layout.pitFloorY - 125;
 
-    for (const h of this.flyingHazards) {
+    for (let i = this.flyingHazards.length - 1; i >= 0; i--) {
+      const h = this.flyingHazards[i];
       if (h.hitCooldown > 0) h.hitCooldown = Math.max(0, h.hitCooldown - dt);
       h.x += h.vx * dt;
+
+      let hitWall = false;
       if (h.x <= minX) {
         h.x = minX;
         h.vx = Math.abs(h.vx);
-        h.disruptMode = h.disruptMode === 'BUMP' ? 'SNATCH' : 'BUMP';
+        hitWall = true;
       } else if (h.x >= maxX) {
         h.x = maxX;
         h.vx = -Math.abs(h.vx);
-        h.disruptMode = h.disruptMode === 'BUMP' ? 'SNATCH' : 'BUMP';
+        hitWall = true;
       }
+
+      if (hitWall) {
+        if (typeof h.passesRemaining === 'number') {
+          h.passesRemaining--;
+          if (h.passesRemaining <= 0) {
+            // Fly away for a calm breather interval before next visit (reduces frequency!)
+            this.flyingHazards.splice(i, 1);
+            this.hazardRespawnTimer = Math.max(this.hazardRespawnTimer, 6.5);
+            continue;
+          }
+        }
+        h.disruptMode = this.rng() < FLYING_SNATCH_PROB ? 'SNATCH' : 'BUMP';
+      }
+
       h.phase += h.freq * dt;
       h.y = clamp(h.baseY + Math.sin(h.phase) * h.amp, minY, maxY);
     }
@@ -1543,7 +1564,7 @@ export class ClawEngine {
 
   _captureFlyingHazardAsPrize(h, index) {
     this.flyingHazards.splice(index, 1);
-    this.hazardRespawnTimer = 2.6;
+    this.hazardRespawnTimer = 7.0;
     const prize = {
       ...h,
       radius: (h.radiusX + h.radiusY) * 0.46,
@@ -1593,9 +1614,9 @@ export class ClawEngine {
         const hubDist = Math.hypot(h.x - geom.hub.x, h.y - geom.hub.y);
         if (centerDist <= FLYING_COLLISION_RADIUS || hubDist <= 42) {
           if (h.disruptMode === 'SNATCH' && h.y >= geom.hub.y + 8 && centerDist <= 46) {
-            // 2. Caught off-center instead of a doll -> deducts 1 heart!
+            // Rare: caught off-center instead of a doll -> deducts 1 heart!
             h.vx = -h.vx;
-            h.hitCooldown = 1.1;
+            h.hitCooldown = 2.6;
             this.claw.grabSuccess = false;
             this.claw.heldDoll = null;
             this.claw.openFactor = 0.24;
@@ -1604,13 +1625,13 @@ export class ClawEngine {
             this._consumeLifeWithMessage(`💥 ${h.name}에게 걸렸다! -1❤️`, h.x, h.y - 24, '#ef4444');
             return;
           } else {
-            // 3. Nudges/moves descending claw horizontally!
+            // Primary role: collides with descending claw and bumps it horizontally off target!
             const shoveDir = Math.abs(h.vx) > 5 ? Math.sign(h.vx) : (h.x <= this.claw.x ? 1 : -1);
             this.claw.x = clamp(this.claw.x + shoveDir * 58, layout.pitLeft + 24, layout.pitRight - 24);
             this.claw.targetX = this.claw.x;
             this.claw.swingAngle = clamp(-shoveDir * 0.25, -0.28, 0.28);
             h.vx = -h.vx;
-            h.hitCooldown = 0.95;
+            h.hitCooldown = 2.6;
             this._spawnBurst(h.x, h.y, '#38bdf8', 12, 160);
             this._spawnFloatingText(`💨 쿵! ${h.name} 충돌로 집게 이동!`, this.claw.x, this.claw.y - 26, '#38bdf8', 1.18);
             return;
@@ -1628,9 +1649,12 @@ export class ClawEngine {
           return;
         }
         if (centerDist <= FLYING_COLLISION_RADIUS) {
-          // Off-center grab intercepted by flying obstacle -> loses heart!
+          h.hitCooldown = 2.6;
+          // Very rare disruption during active grab closure (only when roll < 15%)
+          if (this.rng() >= FLYING_CARRY_DISRUPT_PROB) {
+            continue;
+          }
           h.vx = -h.vx;
-          h.hitCooldown = 1.1;
           this.claw.heldDoll = null;
           this.claw.grabCandidate = null;
           this.claw.grabSuccess = false;
@@ -1654,11 +1678,14 @@ export class ClawEngine {
         const distHeld = Math.hypot(h.x - heldX, h.y - heldY);
         const distHub = Math.hypot(h.x - geom.hub.x, h.y - geom.hub.y);
         if (distHeld <= FLYING_COLLISION_RADIUS || distHub <= 40) {
-          // 4. Knocks held doll loose while grabbing/carrying!
+          h.hitCooldown = 2.6;
+          // Very rare mid-carry drop chance (only 15% of contacts interfere while carrying!)
+          if (this.rng() >= FLYING_CARRY_DISRUPT_PROB) {
+            continue;
+          }
           this.claw.openFactor = 0.88;
           this._dropHeldDollIntoPit(true);
           h.vx = -h.vx;
-          h.hitCooldown = 1.1;
           this.shakeTimer = 0.28;
           this._spawnBurst(heldX, heldY, '#fb7185', 14, 180);
           this._spawnFloatingText(`😱 ${h.name} 방해! 옮기던 인형을 놓쳤다!`, this.claw.x, this.claw.y + 72, '#fb7185', 1.22);

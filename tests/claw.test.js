@@ -6,7 +6,9 @@ import {
   CLAW_THEMES,
   ClawEngine,
   ClawState,
+  FLYING_CARRY_DISRUPT_PROB,
   FLYING_CENTER_MATCH_DIST,
+  FLYING_SNATCH_PROB,
   GRAB_SUCCESS_PROB,
   MID_MOVE_DROP_PROB,
   MIN_DOLL_COVERAGE,
@@ -661,8 +663,8 @@ function runTests() {
     'Flying hazard caught off-center instead of doll deducts 1 heart and aborts grab'
   );
 
-  // 15d. Colliding mid-carry forces claw to drop carried doll back into pit
-  const knockEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  // 15d. Colliding mid-carry very rarely (< 15%) forces claw to drop carried doll back into pit
+  const knockEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.05);
   knockEng.start();
   knockEng.level = 2;
   const kLayout = knockEng.getLayout();
@@ -693,7 +695,63 @@ function runTests() {
   knockEng.update(0.02, performance.now(), null, null, true);
   assert(
     knockEng.claw.heldDoll === null && knockEng.dolls.length === 1 && knockEng.clawState === ClawState.RETURNING,
-    'Flying hazard hitting mid-carry knocks held doll back into pit'
+    'Flying hazard hitting mid-carry with rare roll (< 15%) knocks held doll back into pit'
+  );
+
+  // 15d2. Normal carry contact (>= 15%) harmlessly passes so capture/carry disruption stays very rare
+  const safeCarryEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  safeCarryEng.start();
+  safeCarryEng.level = 2;
+  const sLayout = safeCarryEng.getLayout();
+  safeCarryEng.dolls = [];
+  safeCarryEng.clawState = ClawState.CARRY_MOVE;
+  safeCarryEng.claw.moveStartX = sLayout.pitRight - 60;
+  safeCarryEng.claw.x = sLayout.pitRight - 80;
+  safeCarryEng.claw.y = sLayout.clawHomeY;
+  safeCarryEng.claw.heldDoll = { ...safeCarryEng.currentTheme.dolls[0] };
+  safeCarryEng.claw.heldOffsetX = 0;
+  safeCarryEng.claw.heldOffsetY = 54;
+  safeCarryEng.flyingHazards = [
+    {
+      ...safeCarryEng.currentTheme.hazard,
+      id: 'FLY_TEST_SAFE',
+      radius: 26,
+      x: safeCarryEng.claw.x + 28,
+      y: safeCarryEng.claw.y + 54,
+      baseY: safeCarryEng.claw.y + 54,
+      vx: -120,
+      phase: 0,
+      amp: 0,
+      freq: 1,
+      hitCooldown: 0,
+      disruptMode: 'BUMP'
+    }
+  ];
+  safeCarryEng.update(0.02, performance.now(), null, null, true);
+  assert(
+    safeCarryEng.claw.heldDoll !== null && safeCarryEng.flyingHazards[0].hitCooldown >= 2.0,
+    `Flying hazard passes harmlessly during carry on normal rolls (CARRY_DISRUPT_PROB=${FLYING_CARRY_DISRUPT_PROB})`
+  );
+
+  // 15f. Reduced hazard frequency: Lv2 spawns 1 hazard defaulting to BUMP & pauses 6.5s after crossing
+  const freqEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  freqEng.start();
+  freqEng.level = 2;
+  freqEng._syncFlyingHazards(true);
+  assert(
+    freqEng.flyingHazards.length === 1 &&
+      freqEng.flyingHazards[0].disruptMode === 'BUMP' &&
+      FLYING_SNATCH_PROB <= 0.15,
+    'Lv2 spawns only 1 calm hazard defaulting to BUMP descending claw disruption'
+  );
+  // Step until the hazard finishes its 2 crossing passes and enters rest cooldown
+  for (let i = 0; i < 450; i++) {
+    freqEng.update(0.04, performance.now(), null, null, true);
+    if (freqEng.flyingHazards.length === 0 && freqEng.hazardRespawnTimer > 0) break;
+  }
+  assert(
+    freqEng.flyingHazards.length === 0 && freqEng.hazardRespawnTimer >= 5.5,
+    `Flying hazard leaves pit for ~6.5s rest breather after crossing (respawnTimer=${freqEng.hazardRespawnTimer.toFixed(1)}s)`
   );
 
   // 15e. Headless render across all 8 stage themes + their hazards succeeds error-free
