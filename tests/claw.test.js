@@ -3,8 +3,10 @@ import {
   CLAW_DOLL_TYPES,
   CLAW_GRIP_HALF_WIDTH,
   CLAW_SPECIAL_ITEMS,
+  CLAW_THEMES,
   ClawEngine,
   ClawState,
+  FLYING_CENTER_MATCH_DIST,
   GRAB_SUCCESS_PROB,
   MID_MOVE_DROP_PROB,
   MIN_DOLL_COVERAGE,
@@ -531,6 +533,182 @@ function runTests() {
     renderErr = err;
   }
   assert(renderErr === null, 'Headless render draws all 14 cute doll styles, pets, bubbles & EXIT glow without errors');
+
+  // 14. Stage Character Concepts (Random start theme + Stage progression + Background/Border + All 8 Themes)
+  const expectedThemeIds = ['FUGGLER', 'ANIMAL', 'GHOST', 'ONEPIECE', 'SPONGE', 'POKEMON', 'SWEET', 'SPACE'];
+  assert(
+    expectedThemeIds.every((id) => CLAW_THEMES.some((t) => t.id === id)),
+    `All 8 stage themes present (${CLAW_THEMES.map((t) => t.id).join(', ')})`
+  );
+
+  const engRandA = new ClawEngine(1280, 720, null, mockSfx, () => 0.0);
+  const engRandB = new ClawEngine(1280, 720, null, mockSfx, () => 0.99);
+  assert(
+    engRandA.currentTheme.id !== engRandB.currentTheme.id &&
+      engRandA.currentTheme.palette.borderColor !== engRandB.currentTheme.palette.borderColor,
+    `Random initial concept applied on start/reset (${engRandA.currentTheme.id} vs ${engRandB.currentTheme.id})`
+  );
+
+  // Stage progression switches theme, pit character roster, and spawns Lv2 flying hazards
+  const stageEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  stageEng.start();
+  const stage1Theme = stageEng.currentTheme;
+  assert(stageEng.level === 1 && stageEng.flyingHazards.length === 0, 'Stage 1 has no flying disruptors');
+  for (let k = 0; k < 4; k++) {
+    stageEng._awardCaughtDoll({ ...stage1Theme.dolls[0], x: 500, y: 500 });
+  }
+  const stage2Theme = stageEng.currentTheme;
+  const pitKindsLv2 = new Set(stageEng.dolls.filter((d) => !d.specialType).map((d) => d.kind));
+  const theme2Kinds = new Set(stage2Theme.dolls.map((d) => d.kind));
+  const pitMatchesTheme2 = [...pitKindsLv2].every((k) => theme2Kinds.has(k));
+  assert(
+    stageEng.level === 2 &&
+      stage2Theme.id !== stage1Theme.id &&
+      pitMatchesTheme2 &&
+      stageEng.flyingHazards.length >= 1,
+    `Leveling to Stage 2 switches theme (${stage1Theme.id} -> ${stage2Theme.id}), repopulates themed dolls, and spawns flying disruptor (${stageEng.flyingHazards[0]?.name})`
+  );
+
+  // 15. Level 2+ Flying Disruptor Mechanics (4 behaviors)
+  // 15a. Exact center alignment -> captures flying object cleanly into collection!
+  const snipeEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  snipeEng.start();
+  snipeEng.level = 2;
+  const snLayout = snipeEng.getLayout();
+  const snHazard = {
+    ...snipeEng.currentTheme.hazard,
+    id: 'FLY_TEST_CENTER',
+    radius: 26,
+    x: snipeEng.claw.x,
+    y: snipeEng.claw.y + 58,
+    baseY: snipeEng.claw.y + 58,
+    vx: 0,
+    phase: 0,
+    amp: 0,
+    freq: 1,
+    hitCooldown: 0,
+    disruptMode: 'SNATCH'
+  };
+  snipeEng.flyingHazards = [snHazard];
+  snipeEng.triggerDrop();
+  for (let i = 0; i < 20; i++) {
+    snipeEng.update(0.02, performance.now(), null, null, true);
+    if (snipeEng.clawState === ClawState.CARRY_UP) break;
+  }
+  const capturedFlying = snipeEng.claw.heldDoll && snipeEng.claw.heldDoll.isFlyingCollector === true;
+  for (let i = 0; i < 350; i++) {
+    snipeEng.update(0.02, performance.now(), null, null, true);
+    if (snipeEng.clawState === ClawState.AIMING && snipeEng.chuteDolls.length === 0) break;
+  }
+  assert(
+    capturedFlying && snipeEng.caughtDolls.some((d) => d.id === 'FLY_TEST_CENTER') && snipeEng.collectionPets.some((p) => p.doll.id === 'FLY_TEST_CENTER'),
+    'Flying hazard captured at exact claw center joins caughtDolls & animated collectionPets'
+  );
+
+  // 15b. Off-center BUMP shifts descending claw position horizontally
+  const bumpEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  bumpEng.start();
+  bumpEng.level = 2;
+  const startBumpClawX = bumpEng.claw.x;
+  bumpEng.flyingHazards = [
+    {
+      ...bumpEng.currentTheme.hazard,
+      id: 'FLY_TEST_BUMP',
+      radius: 26,
+      x: startBumpClawX - 32,
+      y: bumpEng.claw.y + 62,
+      baseY: bumpEng.claw.y + 62,
+      vx: 140,
+      phase: 0,
+      amp: 0,
+      freq: 1,
+      hitCooldown: 0,
+      disruptMode: 'BUMP'
+    }
+  ];
+  bumpEng.triggerDrop();
+  bumpEng.update(0.02, performance.now(), null, null, true);
+  assert(
+    Math.abs(bumpEng.claw.x - startBumpClawX) >= 35,
+    `Flying hazard off-center collision pushes descending claw horizontally (dx=${Math.round(bumpEng.claw.x - startBumpClawX)}px)`
+  );
+
+  // 15c. Off-center SNATCH intercepts claw grab and deducts 1 heart
+  const snatchEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  snatchEng.start();
+  snatchEng.level = 2;
+  snatchEng.lives = 4;
+  snatchEng.triggerDrop();
+  snatchEng.flyingHazards = [
+    {
+      ...snatchEng.currentTheme.hazard,
+      id: 'FLY_TEST_SNATCH',
+      radius: 26,
+      x: snatchEng.claw.x + 34,
+      y: snatchEng.claw.y + 56,
+      baseY: snatchEng.claw.y + 56,
+      vx: -60,
+      phase: 0,
+      amp: 0,
+      freq: 1,
+      hitCooldown: 0,
+      disruptMode: 'SNATCH'
+    }
+  ];
+  snatchEng.update(0.02, performance.now(), null, null, true);
+  assert(
+    snatchEng.lives === 3 && snatchEng.clawState === ClawState.CARRY_UP && snatchEng.claw.heldDoll === null,
+    'Flying hazard caught off-center instead of doll deducts 1 heart and aborts grab'
+  );
+
+  // 15d. Colliding mid-carry forces claw to drop carried doll back into pit
+  const knockEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
+  knockEng.start();
+  knockEng.level = 2;
+  const kLayout = knockEng.getLayout();
+  knockEng.dolls = [];
+  knockEng.clawState = ClawState.CARRY_MOVE;
+  knockEng.claw.moveStartX = kLayout.pitRight - 60;
+  knockEng.claw.x = kLayout.pitRight - 80;
+  knockEng.claw.y = kLayout.clawHomeY;
+  knockEng.claw.heldDoll = { ...knockEng.currentTheme.dolls[0] };
+  knockEng.claw.heldOffsetX = 0;
+  knockEng.claw.heldOffsetY = 54;
+  knockEng.flyingHazards = [
+    {
+      ...knockEng.currentTheme.hazard,
+      id: 'FLY_TEST_KNOCK',
+      radius: 26,
+      x: knockEng.claw.x + 28,
+      y: knockEng.claw.y + 54,
+      baseY: knockEng.claw.y + 54,
+      vx: -120,
+      phase: 0,
+      amp: 0,
+      freq: 1,
+      hitCooldown: 0,
+      disruptMode: 'BUMP'
+    }
+  ];
+  knockEng.update(0.02, performance.now(), null, null, true);
+  assert(
+    knockEng.claw.heldDoll === null && knockEng.dolls.length === 1 && knockEng.clawState === ClawState.RETURNING,
+    'Flying hazard hitting mid-carry knocks held doll back into pit'
+  );
+
+  // 15e. Headless render across all 8 stage themes + their hazards succeeds error-free
+  let allThemesRenderErr = null;
+  try {
+    for (const theme of CLAW_THEMES) {
+      stageEng.currentTheme = theme;
+      stageEng._cachedGradKey = '';
+      stageEng.flyingHazards = [{ ...theme.hazard, x: 640, y: 260, vx: 120, phase: 0, amp: 20, freq: 2 }];
+      stageEng.render(makeMockCtx());
+    }
+  } catch (err) {
+    allThemesRenderErr = err;
+  }
+  assert(allThemesRenderErr === null, 'Headless render succeeds across all 8 themes, borders, backdrops, and flying hazards');
 
   console.log(`\nClaw Tests: ${passed}/${total} passed.`);
   if (passed !== total) process.exit(1);

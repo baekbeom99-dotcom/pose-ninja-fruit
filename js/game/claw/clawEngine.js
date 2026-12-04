@@ -15,6 +15,9 @@
  */
 
 import { soundManager } from '../../audio/soundManager.js';
+import { ALL_THEMED_DOLL_TYPES, CLAW_THEMES } from './clawThemes.js';
+
+export { CLAW_THEMES };
 
 export const ClawState = {
   AIMING: 'AIMING',
@@ -32,163 +35,10 @@ export const MIN_DOLL_COVERAGE = 0.55;
 export const CLAW_GRIP_HALF_WIDTH = 58;
 export const PLUSH_RESTITUTION = 0.0; // Plush dolls are soft cotton — completely inelastic!
 export const SHELF_PET_TARGET_RADIUS = 24; // Uniform normalized size for all caught dolls on both L/R shelves
+export const FLYING_CENTER_MATCH_DIST = 22; // Exact claw-center match distance to capture a flying object to collection
+export const FLYING_COLLISION_RADIUS = 50; // Off-center collision radius for Lv2+ flying hazard disruption
 
-export const CLAW_DOLL_TYPES = [
-  {
-    id: 'MINI_CHICK',
-    name: '꼬마 병아리',
-    kind: 'CHICK',
-    radiusX: 22,
-    radiusY: 23,
-    points: 120,
-    bodyColor: '#fde047',
-    accentColor: '#f97316',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'MINI_BEAR',
-    name: '꼬마 곰돌이',
-    kind: 'BEAR',
-    radiusX: 25,
-    radiusY: 27,
-    points: 110,
-    bodyColor: '#d97706',
-    accentColor: '#fef3c7',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'CHEESE_CAT',
-    name: '치즈 냥이',
-    kind: 'CAT',
-    radiusX: 27,
-    radiusY: 28,
-    points: 130,
-    bodyColor: '#fb923c',
-    accentColor: '#fffbeb',
-    cheekColor: '#f43f5e'
-  },
-  {
-    id: 'BABY_PENGUIN',
-    name: '아기 펭귄',
-    kind: 'PENGUIN',
-    radiusX: 28,
-    radiusY: 31,
-    points: 140,
-    bodyColor: '#38bdf8',
-    accentColor: '#f8fafc',
-    cheekColor: '#f472b6'
-  },
-  {
-    id: 'FLUFFY_BUNNY',
-    name: '토실 토끼',
-    kind: 'BUNNY',
-    radiusX: 30,
-    radiusY: 39,
-    points: 160,
-    bodyColor: '#fbcfe8',
-    accentColor: '#fdf2f8',
-    cheekColor: '#f43f5e'
-  },
-  {
-    id: 'FENNEC_FOX',
-    name: '사막 여우',
-    kind: 'FOX',
-    radiusX: 32,
-    radiusY: 33,
-    points: 180,
-    bodyColor: '#f59e0b',
-    accentColor: '#fef9c3',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'SQUISHY_OCTO',
-    name: '말랑 문어',
-    kind: 'OCTO',
-    radiusX: 34,
-    radiusY: 31,
-    points: 190,
-    bodyColor: '#c084fc',
-    accentColor: '#f5d0fe',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'BIGEYE_FROG',
-    name: '왕눈 개구리',
-    kind: 'FROG',
-    radiusX: 36,
-    radiusY: 29,
-    points: 200,
-    bodyColor: '#4ade80',
-    accentColor: '#dcfce7',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'CHUBBY_DINO',
-    name: '통통 공룡',
-    kind: 'DINO',
-    radiusX: 41,
-    radiusY: 40,
-    points: 280,
-    bodyColor: '#10b981',
-    accentColor: '#a7f3d0',
-    cheekColor: '#f472b6'
-  },
-  {
-    id: 'GIANT_PANDA',
-    name: '대왕 판다',
-    kind: 'PANDA',
-    radiusX: 44,
-    radiusY: 44,
-    points: 320,
-    bodyColor: '#f8fafc',
-    accentColor: '#1e293b',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'RAINBOW_UNICORN',
-    name: '무지개 유니콘',
-    kind: 'UNICORN',
-    radiusX: 42,
-    radiusY: 45,
-    points: 400,
-    bodyColor: '#e879f9',
-    accentColor: '#fde047',
-    cheekColor: '#f43f5e'
-  },
-  {
-    id: 'FUGGLER_MONSTER',
-    name: '퍼글러 몬스터',
-    kind: 'FUGGLER',
-    radiusX: 38,
-    radiusY: 38,
-    points: 350,
-    bodyColor: '#7c3aed',
-    accentColor: '#ddd6fe',
-    cheekColor: '#f472b6'
-  },
-  {
-    id: 'MONCHHICHI',
-    name: '복실 몬치치',
-    kind: 'MONCHHICHI',
-    radiusX: 31,
-    radiusY: 37,
-    points: 260,
-    bodyColor: '#92400e',
-    accentColor: '#fed7aa',
-    cheekColor: '#fb7185'
-  },
-  {
-    id: 'USAHANA',
-    name: '알록 우사하나',
-    kind: 'USAHANA',
-    radiusX: 30,
-    radiusY: 42,
-    points: 310,
-    bodyColor: '#ffffff',
-    accentColor: '#fef08a',
-    cheekColor: '#f472b6'
-  }
-];
+export const CLAW_DOLL_TYPES = ALL_THEMED_DOLL_TYPES;
 
 export const CLAW_SPECIAL_ITEMS = {
   GOLDEN_CAPSULE: {
@@ -330,6 +180,10 @@ export class ClawEngine {
     this.caughtDolls = [];
     this.collectionPets = []; // Living animated pets roaming & interacting on side shelves
     this.exitEffects = []; // Vanishing glow rings in EXIT box center
+    this.flyingHazards = []; // Lv2+ flying disruptor objects
+    this.hazardRespawnTimer = 0;
+    this.themeOrder = [...CLAW_THEMES];
+    this.currentTheme = CLAW_THEMES[0];
     this.dolls = [];
     this.chuteDolls = [];
     this.particles = [];
@@ -684,6 +538,11 @@ export class ClawEngine {
     this.caughtDolls = [];
     this.collectionPets = [];
     this.exitEffects = [];
+    this.flyingHazards = [];
+    this.hazardRespawnTimer = 0;
+    this._initThemeOrder();
+    this.currentTheme = this.getThemeForLevel(1);
+    this._cachedGradKey = '';
     this.chuteDolls = [];
     this.particles = [];
     this.floatingTexts = [];
@@ -723,6 +582,24 @@ export class ClawEngine {
       this.ui.updateScores(0, 0, false);
       this.ui.updateLives(this.lives, this.maxLives);
     }
+  }
+
+  /**
+   * Shuffles the 8 stage character concepts so each new connection/session starts with a random concept.
+   */
+  _initThemeOrder() {
+    const order = [...CLAW_THEMES];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    this.themeOrder = order;
+  }
+
+  getThemeForLevel(level = this.level) {
+    const order = this.themeOrder && this.themeOrder.length > 0 ? this.themeOrder : CLAW_THEMES;
+    const idx = Math.max(0, (level - 1) % order.length);
+    return order[idx];
   }
 
   _sleepAllDolls() {
@@ -777,9 +654,17 @@ export class ClawEngine {
       }
       return arr;
     };
-    // Guarantee every single doll style (including Fuggler, Monchhichi, Usahana) + Golden Capsule + Bomb Doll!
-    const pool = [...shuffle([...CLAW_DOLL_TYPES]), ...shuffle([...CLAW_DOLL_TYPES])];
-    const items = pool.slice(0, Math.max(14, count - 2));
+    // Populate plush pile from the active stage's character concept + Golden Capsule + Bomb Doll!
+    const themeDolls =
+      this.currentTheme && Array.isArray(this.currentTheme.dolls) && this.currentTheme.dolls.length > 0
+        ? this.currentTheme.dolls
+        : CLAW_DOLL_TYPES;
+    const targetDollCount = Math.max(14, count - 2);
+    const pool = [];
+    while (pool.length < targetDollCount) {
+      pool.push(...shuffle([...themeDolls]));
+    }
+    const items = pool.slice(0, targetDollCount);
     // Place Golden Fever Capsule & Bomb Doll hazard near accessible upper-mid layers
     items.splice(Math.min(items.length, 15), 0, CLAW_SPECIAL_ITEMS.GOLDEN_CAPSULE);
     items.splice(Math.min(items.length, 17), 0, CLAW_SPECIAL_ITEMS.BOMB_DOLL);
@@ -1542,12 +1427,31 @@ export class ClawEngine {
       this.sound.playClawWin();
     }
 
-    // A-4: Level Up every 4 caught dolls (activates & intensifies tilting floor!)
+    // A-4: Level Up every 4 caught dolls (advances stage character concept, backdrop/border, tilting floor & Lv2+ flying hazards!)
     const nextLevel = 1 + Math.floor(this.caughtCount / 4);
     if (nextLevel > this.level) {
       this.level = nextLevel;
+      this.currentTheme = this.getThemeForLevel(this.level);
+      this._cachedGradKey = '';
       this.shakeCharges = Math.min(4, this.shakeCharges + 1);
-      this._spawnFloatingText(`🎡 LV.${this.level}! 바닥 흔들림 강화 & 흔들기+1!`, this.width * 0.5, layout.railY + 60, '#a855f7', 1.25);
+      this._populatePit(20);
+      this._syncFlyingHazards(true);
+      this._spawnFloatingText(
+        `🎡 STAGE ${this.level}: ${this.currentTheme.name}!`,
+        this.width * 0.5,
+        layout.railY + 58,
+        this.currentTheme.palette.borderGlow || '#a855f7',
+        1.25
+      );
+      if (this.level === 2) {
+        this._spawnFloatingText(
+          `⚠️ ${this.currentTheme.hazard.name} 출현! 정중앙 일치 시 포획!`,
+          this.width * 0.5,
+          layout.railY + 94,
+          '#fde047',
+          1.12
+        );
+      }
     }
 
     // A-5: Collection Set Bonuses
@@ -1556,6 +1460,217 @@ export class ClawEngine {
     if (this.dolls.length <= 10) {
       this._populatePit(20);
       this._spawnFloatingText('🧸 인형 가득 보충!', this.width * 0.5, layout.railY + 95, '#38bdf8', 1.15);
+    }
+  }
+
+  /**
+   * Ensures Level 2+ flying disruptors matching the active stage theme are populated.
+   */
+  _syncFlyingHazards(forceReset = false) {
+    if (this.level < 2) {
+      this.flyingHazards = [];
+      return;
+    }
+    if (forceReset) {
+      this.flyingHazards = [];
+      this.hazardRespawnTimer = 0;
+    }
+    const desiredCount = Math.min(2, this.level - 1);
+    if (this.flyingHazards.length >= desiredCount || this.hazardRespawnTimer > 0) return;
+
+    const layout = this.getLayout();
+    const spec =
+      this.currentTheme && this.currentTheme.hazard
+        ? this.currentTheme.hazard
+        : CLAW_THEMES[0].hazard;
+
+    while (this.flyingHazards.length < desiredCount) {
+      const idx = this.flyingHazards.length;
+      const fromLeft = idx % 2 === 0;
+      const startX = fromLeft ? layout.pitLeft + 36 : layout.pitRight - 36;
+      const baseY = clamp(layout.railY + 118 + idx * 62, layout.railY + 90, layout.pitFloorY - 140);
+      const speed = 128 + idx * 24 + Math.min(48, (this.level - 2) * 12);
+      this.flyingHazards.push({
+        id: `${spec.id}_${idx}_${Math.floor(this.rng() * 10000)}`,
+        ...spec,
+        radius: 26,
+        x: startX,
+        y: baseY,
+        baseY,
+        vx: fromLeft ? speed : -speed,
+        phase: idx * 1.7 + this.rng() * 1.5,
+        amp: 24 + this.rng() * 16,
+        freq: 2.3 + this.rng() * 1.1,
+        hitCooldown: 0,
+        disruptMode: idx % 2 === 0 ? 'BUMP' : 'SNATCH'
+      });
+    }
+  }
+
+  _updateFlyingHazards(dt) {
+    if (this.level < 2) {
+      this.flyingHazards = [];
+      return;
+    }
+    if (this.hazardRespawnTimer > 0) {
+      this.hazardRespawnTimer = Math.max(0, this.hazardRespawnTimer - dt);
+    }
+    this._syncFlyingHazards(false);
+
+    const layout = this.getLayout();
+    const minX = layout.pitLeft + 24;
+    const maxX = layout.pitRight - 24;
+    const minY = layout.railY + 88;
+    const maxY = layout.pitFloorY - 125;
+
+    for (const h of this.flyingHazards) {
+      if (h.hitCooldown > 0) h.hitCooldown = Math.max(0, h.hitCooldown - dt);
+      h.x += h.vx * dt;
+      if (h.x <= minX) {
+        h.x = minX;
+        h.vx = Math.abs(h.vx);
+        h.disruptMode = h.disruptMode === 'BUMP' ? 'SNATCH' : 'BUMP';
+      } else if (h.x >= maxX) {
+        h.x = maxX;
+        h.vx = -Math.abs(h.vx);
+        h.disruptMode = h.disruptMode === 'BUMP' ? 'SNATCH' : 'BUMP';
+      }
+      h.phase += h.freq * dt;
+      h.y = clamp(h.baseY + Math.sin(h.phase) * h.amp, minY, maxY);
+    }
+  }
+
+  _captureFlyingHazardAsPrize(h, index) {
+    this.flyingHazards.splice(index, 1);
+    this.hazardRespawnTimer = 2.6;
+    const prize = {
+      ...h,
+      radius: (h.radiusX + h.radiusY) * 0.46,
+      isFlyingCollector: true
+    };
+    this.claw.heldDoll = prize;
+    this.claw.heldWithFever = true; // Precision center-snipe rewards clean carry into collection!
+    this.claw.heldOffsetX = 0;
+    this.claw.heldOffsetY = 52;
+    this.claw.openFactor = 0.28;
+    this.claw.grabSuccess = true;
+    this.clawState = ClawState.CARRY_UP;
+    this._spawnBurst(h.x, h.y, '#4ade80', 16, 190);
+    this._spawnFloatingText(`🎯 정중앙 일치! ${h.name} 컬렉션 합류!`, this.claw.x, this.claw.y - 28, '#4ade80', 1.25);
+    this.celebrateCollection('GRAB', prize);
+    if (this.sound && typeof this.sound.playClawGrab === 'function') {
+      this.sound.playClawGrab();
+    }
+  }
+
+  _handleFlyingHazardInteractions() {
+    if (this.level < 2 || this.flyingHazards.length === 0) return;
+
+    const geom = this.getClawProngGeometry();
+    const layout = this.getLayout();
+
+    if (this.clawState === ClawState.DESCENDING) {
+      for (let i = 0; i < this.flyingHazards.length; i++) {
+        const h = this.flyingHazards[i];
+        if (h.hitCooldown > 0) continue;
+
+        const dx = h.x - geom.pocketCenter.x;
+        const dy = h.y - geom.pocketCenter.y;
+        const centerDist = Math.hypot(dx, dy);
+
+        // 1. Exact center match -> Captures flying object cleanly into collection!
+        if (centerDist <= FLYING_CENTER_MATCH_DIST) {
+          this._captureFlyingHazardAsPrize(h, i);
+          return;
+        }
+
+        // Wait if flying hazard is directly underneath pocket waiting for claw center to descend onto it
+        if (Math.abs(dx) <= FLYING_CENTER_MATCH_DIST && dy > 0 && dy <= 52) {
+          continue;
+        }
+
+        const hubDist = Math.hypot(h.x - geom.hub.x, h.y - geom.hub.y);
+        if (centerDist <= FLYING_COLLISION_RADIUS || hubDist <= 42) {
+          if (h.disruptMode === 'SNATCH' && h.y >= geom.hub.y + 8 && centerDist <= 46) {
+            // 2. Caught off-center instead of a doll -> deducts 1 heart!
+            h.vx = -h.vx;
+            h.hitCooldown = 1.1;
+            this.claw.grabSuccess = false;
+            this.claw.heldDoll = null;
+            this.claw.openFactor = 0.24;
+            this.clawState = ClawState.CARRY_UP;
+            this._spawnBurst(h.x, h.y, '#ef4444', 14, 175);
+            this._consumeLifeWithMessage(`💥 ${h.name}에게 걸렸다! -1❤️`, h.x, h.y - 24, '#ef4444');
+            return;
+          } else {
+            // 3. Nudges/moves descending claw horizontally!
+            const shoveDir = Math.abs(h.vx) > 5 ? Math.sign(h.vx) : (h.x <= this.claw.x ? 1 : -1);
+            this.claw.x = clamp(this.claw.x + shoveDir * 58, layout.pitLeft + 24, layout.pitRight - 24);
+            this.claw.targetX = this.claw.x;
+            this.claw.swingAngle = clamp(-shoveDir * 0.25, -0.28, 0.28);
+            h.vx = -h.vx;
+            h.hitCooldown = 0.95;
+            this._spawnBurst(h.x, h.y, '#38bdf8', 12, 160);
+            this._spawnFloatingText(`💨 쿵! ${h.name} 충돌로 집게 이동!`, this.claw.x, this.claw.y - 26, '#38bdf8', 1.18);
+            return;
+          }
+        }
+      }
+    } else if (this.clawState === ClawState.GRABBING) {
+      for (let i = 0; i < this.flyingHazards.length; i++) {
+        const h = this.flyingHazards[i];
+        if (h.hitCooldown > 0) continue;
+
+        const centerDist = Math.hypot(h.x - geom.pocketCenter.x, h.y - geom.pocketCenter.y);
+        if (centerDist <= FLYING_CENTER_MATCH_DIST) {
+          this._captureFlyingHazardAsPrize(h, i);
+          return;
+        }
+        if (centerDist <= FLYING_COLLISION_RADIUS) {
+          // Off-center grab intercepted by flying obstacle -> loses heart!
+          h.vx = -h.vx;
+          h.hitCooldown = 1.1;
+          this.claw.heldDoll = null;
+          this.claw.grabCandidate = null;
+          this.claw.grabSuccess = false;
+          this.clawState = ClawState.CARRY_UP;
+          this._spawnBurst(h.x, h.y, '#ef4444', 14, 175);
+          this._consumeLifeWithMessage(`💥 ${h.name} 대신 잡혔다! -1❤️`, h.x, h.y - 24, '#ef4444');
+          return;
+        }
+      }
+    } else if (
+      (this.clawState === ClawState.CARRY_UP || this.clawState === ClawState.CARRY_MOVE) &&
+      this.claw.heldDoll &&
+      !this.claw.heldDoll.isFlyingCollector
+    ) {
+      const heldX = this.claw.x + this.claw.heldOffsetX;
+      const heldY = this.claw.y + this.claw.heldOffsetY;
+      for (let i = 0; i < this.flyingHazards.length; i++) {
+        const h = this.flyingHazards[i];
+        if (h.hitCooldown > 0) continue;
+
+        const distHeld = Math.hypot(h.x - heldX, h.y - heldY);
+        const distHub = Math.hypot(h.x - geom.hub.x, h.y - geom.hub.y);
+        if (distHeld <= FLYING_COLLISION_RADIUS || distHub <= 40) {
+          // 4. Knocks held doll loose while grabbing/carrying!
+          this.claw.openFactor = 0.88;
+          this._dropHeldDollIntoPit(true);
+          h.vx = -h.vx;
+          h.hitCooldown = 1.1;
+          this.shakeTimer = 0.28;
+          this._spawnBurst(heldX, heldY, '#fb7185', 14, 180);
+          this._spawnFloatingText(`😱 ${h.name} 방해! 옮기던 인형을 놓쳤다!`, this.claw.x, this.claw.y + 72, '#fb7185', 1.22);
+          if (this.sound && typeof this.sound.playClawSlip === 'function') {
+            this.sound.playClawSlip();
+          }
+          if (this.clawState === ClawState.CARRY_MOVE) {
+            this.clawState = ClawState.RETURNING;
+            this.claw.stateTimer = 0;
+          }
+          return;
+        }
+      }
     }
   }
 
@@ -1676,6 +1791,9 @@ export class ClawEngine {
     // Run lightweight sleeping-aware 2D inelastic doll physics
     this._stepDollPhysics(safeDt, 3);
 
+    // Level 2+ Flying Disruptors patrol across pit
+    this._updateFlyingHazards(safeDt);
+
     // Arm spread & Jump/Clap shake detectors
     const lm = poses && poses.length > 0 ? poses[0] : null;
     const armCheck = checkArmsSpread(lm);
@@ -1741,6 +1859,9 @@ export class ClawEngine {
       const descentSpeed = 305;
       this.claw.y += descentSpeed * safeDt;
 
+      this._handleFlyingHazardInteractions();
+      if (this.clawState !== ClawState.DESCENDING) return;
+
       const metDoll = this._checkDescentContact();
       const maxFloorClawY = layout.pitFloorY - 76;
 
@@ -1753,6 +1874,9 @@ export class ClawEngine {
       // Close articulated prongs gradually while running physical segment-doll capture solver!
       this.claw.stateTimer += safeDt;
       this._stepGrabbingProngPhysics(safeDt);
+
+      this._handleFlyingHazardInteractions();
+      if (this.clawState !== ClawState.GRABBING) return;
 
       const closeSpeed = 2.4;
       this.claw.openFactor = Math.max(this.claw.targetCloseOpen, this.claw.openFactor - closeSpeed * safeDt);
@@ -1767,6 +1891,7 @@ export class ClawEngine {
       if (this.claw.heldDoll) {
         this.claw.swingAngle = Math.sin(this.elapsedTime * 8) * 0.05;
       }
+      this._handleFlyingHazardInteractions();
       if (this.claw.y <= layout.clawHomeY) {
         this.claw.y = layout.clawHomeY;
         if (this.claw.heldDoll) {
@@ -1797,6 +1922,9 @@ export class ClawEngine {
       this.claw.x = Math.max(layout.chuteCenterX, this.claw.x - moveSpeed * safeDt);
       // Moving LEFT toward exit chute: top trolley leads left so suspended claw leans RIGHT (negative swingAngle)!
       this.claw.swingAngle = -0.18 + Math.sin(this.elapsedTime * 15) * (this.claw.willDropMidway ? 0.10 : 0.03);
+
+      this._handleFlyingHazardInteractions();
+      if (this.clawState !== ClawState.CARRY_MOVE) return;
 
       const progress = clamp((this.claw.moveStartX - this.claw.x) / distTotal, 0, 1);
 
@@ -1897,11 +2025,26 @@ export class ClawEngine {
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
 
-    // 1. Left & Right Margin Trophy Shelves
-    this._renderMarginShelves(ctx, layout);
+    // 0. Subtle themed outer screen wash & border frame
+    const theme = this.currentTheme || this.getThemeForLevel(this.level) || CLAW_THEMES[0];
+    const pal = theme.palette;
+    ctx.save();
+    ctx.fillStyle = pal.outerWash;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, h, 0);
+    ctx.fill();
+    ctx.strokeStyle = pal.borderColor;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(3, 3, w - 6, h - 6, 12);
+    ctx.stroke();
+    ctx.restore();
 
-    // 2. Centered Compact Cabinet Backdrop
-    this._renderCabinet(ctx, w, h, layout);
+    // 1. Left & Right Margin Trophy Shelves (themed)
+    this._renderMarginShelves(ctx, layout, theme);
+
+    // 2. Centered Compact Cabinet Backdrop & Themed Border
+    this._renderCabinet(ctx, w, h, layout, theme);
 
     // 3. Aim Guide Line while AIMING
     if (this.clawState === ClawState.AIMING) {
@@ -1936,6 +2079,9 @@ export class ClawEngine {
     for (const doll of sortedDolls) {
       this._renderDoll(ctx, doll, doll.x, doll.y, doll.angle || 0, 1.0);
     }
+
+    // 4b. Lv2+ Flying Disruptors patrolling in cabinet airspace
+    this._renderFlyingHazards(ctx);
 
     // 5. Held Doll suspended inside claw grip
     if (this.claw.heldDoll) {
@@ -2012,13 +2158,14 @@ export class ClawEngine {
     ctx.restore();
   }
 
-  _renderMarginShelves(ctx, layout) {
+  _renderMarginShelves(ctx, layout, theme = this.currentTheme || CLAW_THEMES[0]) {
     ctx.save();
+    const pal = theme.palette;
     const drawSideShelfPanel = (leftX, width, title) => {
       if (width < 90) return;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.48)';
-      ctx.strokeStyle = 'rgba(244, 114, 182, 0.35)';
-      ctx.lineWidth = 2;
+      ctx.fillStyle = pal.shelfBg;
+      ctx.strokeStyle = pal.shelfBorder;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.roundRect(leftX, layout.cabTop + 60, width, layout.cabBottom - layout.cabTop - 75, 16);
       ctx.fill();
@@ -2026,21 +2173,21 @@ export class ClawEngine {
 
       ctx.font = '800 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = pal.shelfTitleColor;
       ctx.fillText(title, leftX + width * 0.5, layout.cabTop + 86);
 
       for (let r = 0; r < 5; r++) {
         const ledgeY = layout.cabBottom - 16 - r * 88;
         if (ledgeY < layout.cabTop + 110) break;
-        ctx.fillStyle = 'rgba(244, 114, 182, 0.25)';
+        ctx.fillStyle = pal.shelfLedge;
         ctx.beginPath();
         ctx.roundRect(leftX + 12, ledgeY, width - 24, 6, 3);
         ctx.fill();
       }
     };
 
-    drawSideShelfPanel(16, layout.leftMarginRight - 16, '🧸 획득 컬렉션 (L)');
-    drawSideShelfPanel(layout.rightMarginLeft, this.width - layout.rightMarginLeft - 16, '🧸 획득 컬렉션 (R)');
+    drawSideShelfPanel(16, layout.leftMarginRight - 16, `🧸 컬렉션 (L) · ${theme.shortLabel}`);
+    drawSideShelfPanel(layout.rightMarginLeft, this.width - layout.rightMarginLeft - 16, `🧸 컬렉션 (R) · ${theme.shortLabel}`);
 
     if (this.collectionPets.length > 0) {
       for (const pet of this.collectionPets) {
@@ -2062,7 +2209,7 @@ export class ClawEngine {
           ctx.textAlign = 'center';
           const tw = Math.max(40, pet.bubbleText.length * 10 + 14);
           ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-          ctx.strokeStyle = '#f472b6';
+          ctx.strokeStyle = pal.borderColor;
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.roundRect(pet.x - tw * 0.5, pet.y - 54, tw, 20, 8);
@@ -2085,33 +2232,218 @@ export class ClawEngine {
     ctx.restore();
   }
 
-  _renderCabinet(ctx, w, h, layout) {
-    const gradKey = `${layout.cabTop}_${layout.cabBottom}`;
+  _renderThemeBackdropMotif(ctx, layout, theme) {
+    const cx = (layout.pitLeft + layout.pitRight) * 0.5;
+    const cy = (layout.railY + layout.pitFloorY) * 0.52;
+    const pal = theme.palette;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+
+    if (theme.motif === 'POKEBALL') {
+      const r = 78;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - r, cy);
+      ctx.lineTo(cx - 22, cy);
+      ctx.moveTo(cx + 22, cy);
+      ctx.lineTo(cx + r, cy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (theme.motif === 'BUBBLES') {
+      // Signature underwater sponge flowers & bubbles
+      const spots = [
+        [cx - 110, cy - 65, 26],
+        [cx + 100, cy - 85, 32],
+        [cx + 25, cy + 15, 20],
+        [cx - 60, cy + 50, 16]
+      ];
+      spots.forEach(([bx, by, br], idx) => {
+        ctx.strokeStyle = idx % 2 === 0 ? '#fef08a' : '#7dd3fc';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let p = 0; p < 5; p++) {
+          const ang = (Math.PI * 2 * p) / 5;
+          ctx.beginPath();
+          ctx.arc(bx + Math.cos(ang) * (br * 0.55), by + Math.sin(ang) * (br * 0.55), br * 0.28, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      });
+    } else if (theme.motif === 'WAVES') {
+      // Pirate ocean waves & helm compass
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 4;
+      for (let row = 0; row < 3; row++) {
+        const wy = cy + 35 + row * 28;
+        for (let wx = layout.pitLeft + 30; wx < layout.pitRight - 30; wx += 48) {
+          ctx.beginPath();
+          ctx.arc(wx, wy, 20, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 45, 36, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (theme.motif === 'SPOOKY') {
+      // Crescent moon & cobweb corner motif
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(cx + 80, cy - 75, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(cx + 92, cy - 82, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.22;
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 2.5;
+      for (let k = 0; k < 4; k++) {
+        ctx.beginPath();
+        ctx.moveTo(layout.pitRight, layout.railY + 8);
+        ctx.lineTo(layout.pitRight - 95 + k * 22, layout.railY + 95 - k * 14);
+        ctx.stroke();
+      }
+    } else if (theme.motif === 'STITCH') {
+      // Quilted cross-stitch patches & giant quirky button
+      ctx.strokeStyle = pal.borderGlow;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 18, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      [[-14, -14], [14, -14], [-14, 14], [14, 14]].forEach(([dx, dy]) => {
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy - 18 + dy, 5, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+    } else if (theme.motif === 'STARS') {
+      // Ringed planet & cosmic stars
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 30, 34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 30, 74, 18, -0.25, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // Soft clouds, stars & sweet hearts
+      ctx.strokeStyle = pal.borderGlow;
+      ctx.lineWidth = 3;
+      [[-95, -55, 22], [90, -40, 26], [0, 10, 18]].forEach(([dx, dy, r]) => {
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
+  }
+
+  _renderFlyingHazards(ctx) {
+    if (this.level < 2 || this.flyingHazards.length === 0) return;
+
+    const geom = this.getClawProngGeometry();
+    for (const h of this.flyingHazards) {
+      const centerDist = Math.hypot(h.x - geom.pocketCenter.x, h.y - geom.pocketCenter.y);
+      const isAlignedX = Math.abs(h.x - this.claw.x) <= FLYING_CENTER_MATCH_DIST;
+      const pulse = 0.5 + 0.5 * Math.sin(this.elapsedTime * 9);
+
+      ctx.save();
+      // Subtle warning ring or center-match target ring!
+      ctx.strokeStyle = isAlignedX || centerDist <= FLYING_CENTER_MATCH_DIST ? '#4ade80' : '#f43f5e';
+      ctx.lineWidth = isAlignedX ? 3 : 2;
+      ctx.globalAlpha = 0.45 + pulse * 0.35;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, (h.radius || 26) + 8 + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Exact center crosshair dot so player sees pinpoint catch target!
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = isAlignedX ? '#4ade80' : '#fde047';
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const tilt = Math.sin(this.elapsedTime * 7 + h.phase) * 0.14 + (h.vx >= 0 ? 0.08 : -0.08);
+      this._renderDoll(ctx, h, h.x, h.y, tilt, 0.96);
+
+      ctx.save();
+      ctx.font = '800 10.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isAlignedX ? '#86efac' : '#fca5a5';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.lineWidth = 3;
+      const badge = isAlignedX ? '🎯 정중앙 포획!' : h.disruptMode === 'SNATCH' ? '⚠️ 오포획 -1❤️' : '💨 방해물';
+      ctx.strokeText(badge, h.x, h.y - 34);
+      ctx.fillText(badge, h.x, h.y - 34);
+      ctx.restore();
+    }
+  }
+
+  _renderCabinet(ctx, w, h, layout, theme = this.currentTheme || CLAW_THEMES[0]) {
+    const pal = theme.palette;
+    const gradKey = `${theme.id}_${layout.cabTop}_${layout.cabBottom}`;
     if (this._cachedGradKey !== gradKey) {
       const g = ctx.createLinearGradient(0, layout.cabTop, 0, layout.cabBottom);
-      g.addColorStop(0, 'rgba(30, 27, 75, 0.72)');
-      g.addColorStop(0.55, 'rgba(49, 46, 129, 0.62)');
-      g.addColorStop(1, 'rgba(15, 23, 42, 0.85)');
+      g.addColorStop(0, pal.bgTop);
+      g.addColorStop(0.55, pal.bgMid);
+      g.addColorStop(1, pal.bgBottom);
       this._cachedCabGrad = g;
       this._cachedGradKey = gradKey;
     }
 
     ctx.save();
     ctx.fillStyle = this._cachedCabGrad;
-    ctx.strokeStyle = '#f472b6';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = pal.borderColor;
+    ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.roundRect(layout.cabLeft, layout.cabTop, layout.cabWidth, layout.cabBottom - layout.cabTop, 22);
     ctx.fill();
     ctx.stroke();
 
+    // Inner glowing accent trim matching the stage theme
+    ctx.strokeStyle = pal.borderGlow;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.roundRect(layout.cabLeft + 6, layout.cabTop + 6, layout.cabWidth - 12, layout.cabBottom - layout.cabTop - 12, 18);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Stage theme background motif inside glass
+    this._renderThemeBackdropMotif(ctx, layout, theme);
+
+    // Top marquee header pill with stage & concept title
+    const headerW = Math.min(layout.cabWidth - 96, 300);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    ctx.strokeStyle = pal.borderGlow;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect((layout.cabLeft + layout.cabRight - headerW) * 0.5, layout.cabTop + 7, headerW, 24, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '900 12.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.ledA;
+    ctx.fillText(`STAGE ${this.level} · ${theme.name}`, (layout.cabLeft + layout.cabRight) * 0.5, layout.cabTop + 23);
+
     const dotCount = 10;
     const span = layout.cabWidth - 44;
     const blinkPhase = Math.floor(this.elapsedTime * 4) % 2;
     for (let i = 0; i <= dotCount; i++) {
+      if (i >= 3 && i <= 7) continue; // Keep center clear for stage theme marquee pill
       const lx = layout.cabLeft + 22 + (span * i) / dotCount;
-      const ly = layout.cabTop + 18;
-      ctx.fillStyle = (i + blinkPhase) % 2 === 0 ? '#fde047' : '#f472b6';
+      const ly = layout.cabTop + 19;
+      ctx.fillStyle = (i + blinkPhase) % 2 === 0 ? pal.ledA : pal.ledB;
       ctx.beginPath();
       ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
       ctx.fill();
@@ -2120,7 +2452,7 @@ export class ClawEngine {
     const chuteLeft = layout.cabLeft + 10;
     const chuteTop = layout.dividerTopY;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = pal.chuteColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.roundRect(chuteLeft, chuteTop, layout.chuteWidth - 6, layout.cabBottom - chuteTop - 12, 12);
@@ -2129,16 +2461,18 @@ export class ClawEngine {
 
     ctx.font = '900 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = pal.chuteColor;
     ctx.fillText('🎁 EXIT', layout.chuteCenterX, chuteTop + 22);
 
     // Subtle vanishing portal ring in the exact center of the EXIT box
     const chuteCenterY = (chuteTop + (layout.cabBottom - 12)) * 0.5;
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+    ctx.strokeStyle = pal.chuteColor;
+    ctx.globalAlpha = 0.42;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(layout.chuteCenterX, chuteCenterY, 22, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.globalAlpha = 1;
 
     // Tilting Pit Floor Cushion (A-4: slopes gently from Level 2+)
     ctx.save();
@@ -2148,7 +2482,7 @@ export class ClawEngine {
     if (this.floorTiltAngle !== 0) {
       ctx.rotate(this.floorTiltAngle);
     }
-    ctx.fillStyle = this.level >= 2 ? 'rgba(168, 85, 247, 0.34)' : 'rgba(236, 72, 153, 0.24)';
+    ctx.fillStyle = pal.floorColor;
     ctx.beginPath();
     ctx.roundRect(-(layout.pitRight - layout.pitLeft) * 0.5 - 4, -14, layout.pitRight - layout.pitLeft + 8, 28, 10);
     ctx.fill();
@@ -2355,6 +2689,764 @@ export class ClawEngine {
     ctx.restore();
   }
 
+  _drawExtendedThemeVectors(ctx, doll, rx, ry, outline) {
+    const k = doll.kind;
+    const drawButtonEye = (ex, ey, r, btnColor = '#fde047') => {
+      ctx.fillStyle = btnColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ex, ey, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ex - r * 0.45, ey - r * 0.45);
+      ctx.lineTo(ex + r * 0.45, ey + r * 0.45);
+      ctx.moveTo(ex + r * 0.45, ey - r * 0.45);
+      ctx.lineTo(ex - r * 0.45, ey + r * 0.45);
+      ctx.stroke();
+    };
+    const drawKawaiiEyes = (ey, spread, r = Math.max(3.6, rx * 0.14)) => {
+      [-1, 1].forEach((s) => {
+        const ex = s * spread;
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(ex, ey, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - r * 0.3, ey - r * 0.32, Math.max(1.4, r * 0.36), 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+    const drawToothGrin = (yPos, teethCount = 5) => {
+      const mw = rx * 0.50;
+      const mh = ry * 0.17;
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-mw, yPos, mw * 2, mh * 1.4, 6);
+      ctx.fill();
+      ctx.stroke();
+      const tw = (mw * 1.72) / teethCount;
+      for (let t = 0; t < teethCount; t++) {
+        ctx.fillStyle = '#fefce8';
+        ctx.beginPath();
+        ctx.roundRect(-mw * 0.86 + t * tw + 1, yPos + 2, tw - 2, mh * (0.7 + (t % 2) * 0.24), 2);
+        ctx.fill();
+      }
+    };
+
+    // 1. FUGGLER VARIANTS
+    if (k === 'FUGGLER_TRICLOPS' || k === 'FUGGLER_BUNNY' || k === 'FUGGLER_CYCLOPS' || k === 'FUGGLER_MUMMY') {
+      if (k === 'FUGGLER_BUNNY') {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = doll.bodyColor;
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(s * rx * 0.42, -ry * 0.85, rx * 0.24, ry * 0.42, s * (s < 0 ? -0.18 : 0.36), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+      } else {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = doll.accentColor;
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.36, -ry * 0.72);
+          ctx.lineTo(s * rx * 0.62, -ry * 1.04);
+          ctx.lineTo(s * rx * 0.70, -ry * 0.62);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+      ctx.fillStyle = doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-rx * 0.94, -ry * 0.80, rx * 1.88, ry * 1.58, rx * 0.44);
+      ctx.fill();
+      ctx.stroke();
+
+      if (k === 'FUGGLER_MUMMY') {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 3;
+        [-0.45, -0.05, 0.36].forEach((f) => {
+          ctx.beginPath();
+          ctx.moveTo(-rx * 0.85, ry * f);
+          ctx.lineTo(rx * 0.85, ry * (f - 0.14));
+          ctx.stroke();
+        });
+        drawButtonEye(-rx * 0.30, -ry * 0.22, rx * 0.20);
+        drawButtonEye(rx * 0.32, -ry * 0.20, rx * 0.16, '#fb7185');
+      } else if (k === 'FUGGLER_CYCLOPS') {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.24, rx * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e11d48';
+        ctx.beginPath();
+        ctx.arc(2, -ry * 0.24, rx * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(2, -ry * 0.24, rx * 0.08, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === 'FUGGLER_TRICLOPS') {
+        drawButtonEye(-rx * 0.42, -ry * 0.22, rx * 0.16);
+        drawKawaiiEyes(-ry * 0.30, 0.01, rx * 0.18);
+        drawButtonEye(rx * 0.42, -ry * 0.20, rx * 0.15, '#38bdf8');
+      } else {
+        drawButtonEye(-rx * 0.30, -ry * 0.24, rx * 0.19);
+        drawKawaiiEyes(-ry * 0.22, rx * 0.34, rx * 0.15);
+      }
+      drawToothGrin(ry * 0.03, 5);
+      return true;
+    }
+
+    // 2. GHOST / SPOOKY MANSION
+    if (k && k.startsWith('GHOST_')) {
+      if (k === 'GHOST_BAT') {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = '#581c87';
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.65, -ry * 0.1);
+          ctx.lineTo(s * rx * 1.25, -ry * 0.55);
+          ctx.lineTo(s * rx * 1.10, ry * 0.35);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Pointy bat ears
+          ctx.fillStyle = doll.bodyColor;
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.28, -ry * 0.68);
+          ctx.lineTo(s * rx * 0.62, -ry * 1.08);
+          ctx.lineTo(s * rx * 0.72, -ry * 0.55);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+
+      ctx.fillStyle = doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      if (k === 'GHOST_SHEET') {
+        ctx.arc(0, -ry * 0.15, rx * 0.92, Math.PI, 0);
+        ctx.lineTo(rx * 0.92, ry * 0.72);
+        ctx.lineTo(rx * 0.46, ry * 0.56);
+        ctx.lineTo(0, ry * 0.76);
+        ctx.lineTo(-rx * 0.46, ry * 0.56);
+        ctx.lineTo(-rx * 0.92, ry * 0.72);
+        ctx.closePath();
+      } else {
+        ctx.ellipse(0, 0, rx, ry * 0.84, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      if (k === 'GHOST_PUMPKIN') {
+        // Pumpkin vertical ridges + purple witch hat
+        ctx.strokeStyle = '#c2410c';
+        ctx.lineWidth = 2;
+        [-0.38, 0.38].forEach((f) => {
+          ctx.beginPath();
+          ctx.ellipse(rx * f, 0, rx * 0.22, ry * 0.78, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+        ctx.fillStyle = '#6b21a8';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -ry * 0.72, rx * 0.95, ry * 0.18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-rx * 0.55, -ry * 0.74);
+        ctx.lineTo(0, -ry * 1.32);
+        ctx.lineTo(rx * 0.55, -ry * 0.74);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.30, -ry * 0.28);
+          ctx.lineTo(s * rx * 0.14, -ry * 0.06);
+          ctx.lineTo(s * rx * 0.48, -ry * 0.06);
+          ctx.closePath();
+          ctx.fill();
+        });
+        drawToothGrin(ry * 0.08, 4);
+      } else if (k === 'GHOST_JIANGSHI') {
+        // Blue Qing hat + yellow forehead talisman scroll!
+        ctx.fillStyle = '#1e3a8a';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -ry * 0.72, rx * 0.82, ry * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.98, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.22, -ry * 0.65, rx * 0.44, ry * 0.46, 3);
+        ctx.fill();
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.08, rx * 0.36);
+        ctx.fillStyle = '#fb7185';
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.54, ry * 0.06, 5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (k === 'GHOST_SKULL') {
+        ctx.fillStyle = '#0f172a';
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.34, -ry * 0.12, rx * 0.21, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.94, rx * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+        drawToothGrin(ry * 0.14, 4);
+      } else {
+        drawKawaiiEyes(-ry * 0.20, rx * 0.31);
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.ellipse(0, ry * 0.06, rx * 0.16, ry * 0.14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (k === 'GHOST_BAT') {
+          ctx.fillStyle = '#ffffff';
+          [-1, 1].forEach((s) => {
+            ctx.beginPath();
+            ctx.moveTo(s * rx * 0.18, ry * 0.02);
+            ctx.lineTo(s * rx * 0.28, ry * 0.18);
+            ctx.lineTo(s * rx * 0.08, ry * 0.02);
+            ctx.closePath();
+            ctx.fill();
+          });
+        }
+      }
+      return true;
+    }
+
+    // 3. ONEPIECE-INSPIRED PIRATE ADVENTURE (Signature traits only!)
+    if (k && k.startsWith('OP_')) {
+      if (k === 'OP_DEVILFRUIT') {
+        // Curly green fruit stem + swirling devil-fruit motif
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, -ry * 0.80);
+        ctx.lineTo(4, -ry * 1.08);
+        ctx.lineTo(12, -ry * 1.02);
+        ctx.stroke();
+        ctx.fillStyle = doll.bodyColor;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry * 0.86, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = doll.accentColor;
+        ctx.lineWidth = 2.6;
+        [[-0.34, -0.22], [0.34, -0.18], [0, 0.22]].forEach(([sx, sy]) => {
+          ctx.beginPath();
+          ctx.arc(rx * sx, ry * sy, rx * 0.18, 0, Math.PI * 1.65);
+          ctx.stroke();
+        });
+        drawKawaiiEyes(-ry * 0.06, rx * 0.30);
+        return true;
+      }
+
+      if (k === 'OP_REINDEER') {
+        [-1, 1].forEach((s) => {
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.45, -ry * 0.72);
+          ctx.lineTo(s * rx * 0.72, -ry * 1.12);
+          ctx.stroke();
+        });
+      }
+
+      ctx.fillStyle = k === 'OP_STRAWHAT' ? '#fde68a' : k === 'OP_SWORDSMAN' ? '#dcfce7' : k === 'OP_CHEF' ? '#fef3c7' : doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry * 0.84, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (k === 'OP_STRAWHAT') {
+        // Signature Straw Hat + red ribbon + tiny left eye scar!
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#a16207';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, -ry * 0.54, rx * 1.16, ry * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.56, rx * 0.62, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.60, -ry * 0.68, rx * 1.20, 7, 3);
+        ctx.fill();
+        drawKawaiiEyes(-ry * 0.14, rx * 0.31);
+        ctx.strokeStyle = '#991b1b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-rx * 0.42, 0);
+        ctx.lineTo(-rx * 0.24, 3);
+        ctx.stroke();
+      } else if (k === 'OP_REINDEER') {
+        // Fluffy pink X-hat + blue nose
+        ctx.fillStyle = '#f472b6';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.72, -ry * 0.92, rx * 1.44, ry * 0.46, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-6, -ry * 0.76);
+        ctx.lineTo(6, -ry * 0.62);
+        ctx.moveTo(6, -ry * 0.76);
+        ctx.lineTo(-6, -ry * 0.62);
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.14, rx * 0.31);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.02, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === 'OP_SWORDSMAN') {
+        // Mint spiky hair + dark bandana + bamboo katana handle
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.45, rx * 0.85, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.82, -ry * 0.56, rx * 1.64, 10, 4);
+        ctx.fill();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(rx * 0.75, -ry * 0.55);
+        ctx.lineTo(-rx * 0.55, ry * 0.48);
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.12, rx * 0.30);
+      } else if (k === 'OP_CHEF') {
+        // Blond bangs + iconic spiral eyebrow + suit collar
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(-rx * 0.25, -ry * 0.46, rx * 0.55, ry * 0.30, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(rx * 0.28, -ry * 0.30, 5.5, 0, Math.PI * 1.7);
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.10, rx * 0.30);
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.ellipse(0, ry * 0.35, rx * 0.55, ry * 0.28, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return true;
+    }
+
+    // 4. SPONGE-INSPIRED UNDERSEA PLUSHES (Signature traits only!)
+    if (k && k.startsWith('SB_')) {
+      if (k === 'SB_SPONGE') {
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.90, -ry * 0.82, rx * 1.80, ry * 1.56, 12);
+        ctx.fill();
+        ctx.stroke();
+        // Sponge pores & brown pants stripe
+        ctx.fillStyle = '#eab308';
+        [[-0.58, -0.52, 4.5], [0.60, -0.45, 5], [-0.52, 0.14, 3.5]].forEach(([px, py, pr]) => {
+          ctx.beginPath();
+          ctx.arc(rx * px, ry * py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.88, ry * 0.34, rx * 1.76, ry * 0.38, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.28, -ry * 0.22, rx * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        drawKawaiiEyes(-ry * 0.22, rx * 0.28, rx * 0.11);
+        // Buck teeth & red tie!
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.roundRect(-7, ry * 0.02, 5.5, 8, 1.5);
+        ctx.roundRect(1.5, ry * 0.02, 5.5, 8, 1.5);
+        ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(0, ry * 0.25);
+        ctx.lineTo(-5, ry * 0.45);
+        ctx.lineTo(0, ry * 0.56);
+        ctx.lineTo(5, ry * 0.45);
+        ctx.closePath();
+        ctx.fill();
+      } else if (k === 'SB_STARFISH') {
+        ctx.fillStyle = doll.bodyColor;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -ry * 0.96);
+        ctx.lineTo(rx * 0.95, -ry * 0.15);
+        ctx.lineTo(rx * 0.64, ry * 0.78);
+        ctx.lineTo(-rx * 0.64, ry * 0.78);
+        ctx.lineTo(-rx * 0.95, -ry * 0.15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#a3e635';
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.62, ry * 0.24, rx * 1.24, ry * 0.48, 8);
+        ctx.fill();
+        drawKawaiiEyes(-ry * 0.25, rx * 0.24);
+      } else if (k === 'SB_SQUID') {
+        ctx.fillStyle = doll.bodyColor;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, -ry * 0.18, rx * 0.90, ry * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.22, rx * 0.28);
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.ellipse(0, ry * 0.08, rx * 0.22, ry * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (k === 'SB_CRAB') {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = '#ef4444';
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.85, -ry * 0.32, rx * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+        ctx.fillStyle = doll.bodyColor;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, ry * 0.08, rx * 0.88, ry * 0.68, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.56, rx * 0.26, rx * 0.13);
+      } else {
+        // SB_SNAIL
+        ctx.fillStyle = '#f472b6';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(-rx * 0.12, -ry * 0.05, rx * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#60a5fa';
+        ctx.beginPath();
+        ctx.ellipse(rx * 0.18, ry * 0.40, rx * 0.76, ry * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.62, rx * 0.34, rx * 0.13);
+      }
+      return true;
+    }
+
+    // 5. POKEMON-INSPIRED ARENA PLUSHES (Signature traits only!)
+    if (k && k.startsWith('PK_')) {
+      if (k === 'PK_ELECTRIC') {
+        // Tall yellow ears with black tips + lightning tail peek
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = '#facc15';
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(s * rx * 0.45, -ry * 0.86, rx * 0.18, ry * 0.42, s * 0.26, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.54, -ry * 1.12, rx * 0.12, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (k === 'PK_PUFF') {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = '#fbcfe8';
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.25, -ry * 0.66);
+          ctx.lineTo(s * rx * 0.78, -ry * 1.02);
+          ctx.lineTo(s * rx * 0.74, -ry * 0.36);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+      } else if (k === 'PK_FLAME') {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(rx * 0.92, ry * 0.20, rx * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(rx * 0.92, ry * 0.22, rx * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === 'PK_SLEEPY') {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = doll.bodyColor;
+          ctx.strokeStyle = outline;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.38, -ry * 0.66);
+          ctx.lineTo(s * rx * 0.68, -ry * 0.98);
+          ctx.lineTo(s * rx * 0.76, -ry * 0.52);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+
+      ctx.fillStyle = doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (k === 'PK_ELECTRIC') {
+        drawKawaiiEyes(-ry * 0.18, rx * 0.32);
+        ctx.fillStyle = '#ef4444';
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.54, ry * 0.04, rx * 0.17, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (k === 'PK_PUFF') {
+        [-1, 1].forEach((s) => {
+          ctx.fillStyle = '#2dd4bf';
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.34, -ry * 0.12, rx * 0.21, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(s * rx * 0.30, -ry * 0.18, rx * 0.08, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = '#f9a8d4';
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.66, rx * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === 'PK_TURTLE') {
+        // Cool pointed sunglasses!
+        ctx.fillStyle = '#0f172a';
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.moveTo(0, -ry * 0.16);
+          ctx.lineTo(s * rx * 0.68, -ry * 0.38);
+          ctx.lineTo(s * rx * 0.46, 0);
+          ctx.closePath();
+          ctx.fill();
+        });
+      } else if (k === 'PK_SLEEPY') {
+        ctx.fillStyle = doll.accentColor;
+        ctx.beginPath();
+        ctx.ellipse(0, ry * 0.12, rx * 0.66, ry * 0.58, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.6;
+        [-1, 1].forEach((s) => {
+          ctx.beginPath();
+          ctx.moveTo(s * rx * 0.16, -ry * 0.18);
+          ctx.lineTo(s * rx * 0.46, -ry * 0.18);
+          ctx.stroke();
+        });
+      } else {
+        drawKawaiiEyes(-ry * 0.18, rx * 0.30);
+      }
+      return true;
+    }
+
+    // 6. SWEET DESSERT & SPACE CYBER THEME DOLLS
+    if (k && (k.startsWith('SWEET_') || k.startsWith('SPACE_'))) {
+      ctx.fillStyle = doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      if (k === 'SPACE_ROBOT') {
+        ctx.roundRect(-rx * 0.88, -ry * 0.76, rx * 1.76, ry * 1.50, 12);
+      } else {
+        ctx.ellipse(0, 0, rx, ry * 0.85, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      if (k === 'SWEET_PUDDING') {
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.ellipse(0, -ry * 0.68, rx * 0.65, ry * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawKawaiiEyes(-ry * 0.14, rx * 0.32);
+      } else if (k === 'SWEET_MACARON') {
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.94, -ry * 0.08, rx * 1.88, 11, 5);
+        ctx.fill();
+        drawKawaiiEyes(-ry * 0.26, rx * 0.30);
+      } else if (k === 'SWEET_CREAM') {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.90, 7, 0, Math.PI * 2);
+        ctx.fill();
+        drawKawaiiEyes(-ry * 0.14, rx * 0.30);
+      } else if (k === 'SPACE_ALIEN3') {
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -ry * 0.82);
+        ctx.lineTo(0, -ry * 1.12);
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(0, -ry * 1.15, 5, 0, Math.PI * 2);
+        ctx.fill();
+        [-0.38, 0, 0.38].forEach((ex) => {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(rx * ex, -ry * 0.18, rx * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(rx * ex, -ry * 0.18, rx * 0.08, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (k === 'SPACE_ASTRO') {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.06, rx * 0.88, 0, Math.PI * 2);
+        ctx.stroke();
+        drawKawaiiEyes(-ry * 0.14, rx * 0.28);
+      } else if (k === 'SPACE_ROBOT') {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.roundRect(-rx * 0.62, -ry * 0.38, rx * 1.24, ry * 0.38, 8);
+        ctx.fill();
+        ctx.fillStyle = '#22d3ee';
+        [-0.28, 0.28].forEach((ex) => {
+          ctx.beginPath();
+          ctx.arc(rx * ex, -ry * 0.19, 5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else {
+        drawKawaiiEyes(-ry * 0.16, rx * 0.30);
+      }
+      return true;
+    }
+
+    // 7. LEVEL 2+ FLYING DISRUPTOR OBJECTS
+    if (k && k.startsWith('FLY_')) {
+      // Flapping wings / hover aura
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      [-1, 1].forEach((s) => {
+        ctx.beginPath();
+        ctx.ellipse(s * rx * 0.92, -ry * 0.20, rx * 0.42, ry * 0.22, s * -0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      ctx.fillStyle = doll.bodyColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      if (k === 'FLY_UFO') {
+        ctx.ellipse(0, ry * 0.1, rx * 1.05, ry * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = doll.accentColor;
+        ctx.beginPath();
+        ctx.arc(0, -ry * 0.05, rx * 0.56, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.ellipse(0, 0, rx * 0.92, ry * 0.86, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (k === 'FLY_VOLTBALL') {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, rx * 0.90, 0, Math.PI);
+        ctx.fill();
+      } else if (k === 'FLY_JELLY') {
+        ctx.strokeStyle = '#f472b6';
+        ctx.lineWidth = 2.4;
+        [-0.36, 0, 0.36].forEach((tx) => {
+          ctx.beginPath();
+          ctx.moveTo(rx * tx, ry * 0.55);
+          ctx.lineTo(rx * tx, ry * 0.98);
+          ctx.stroke();
+        });
+      }
+      drawKawaiiEyes(-ry * 0.14, rx * 0.30, 3.6);
+      return true;
+    }
+
+    return false;
+  }
+
   _drawDollVectors(ctx, doll, ox, oy) {
     ctx.save();
     ctx.translate(ox, oy);
@@ -2400,13 +3492,27 @@ export class ClawEngine {
       return;
     }
 
+    if (this._drawExtendedThemeVectors(ctx, doll, rx, ry, outline)) {
+      ctx.font = '900 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+      ctx.beginPath();
+      ctx.roundRect(-20, ry * 0.58, 40, 14, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`+${doll.points}`, 0, ry * 0.68 + 1);
+      ctx.restore();
+      return;
+    }
+
     if (doll.kind === 'BOMB') {
       // Sizzling bomb fuse & sparks
       ctx.strokeStyle = '#d97706';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(4, -ry * 0.85);
-      ctx.quadraticCurveTo(14, -ry * 1.15, 22, -ry * 1.05);
+      ctx.lineTo(14, -ry * 1.12);
+      ctx.lineTo(22, -ry * 1.05);
       ctx.stroke();
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
@@ -2870,16 +3976,18 @@ export class ClawEngine {
     ctx.roundRect(barX, barY, barW * Math.max(0.05, progress), barH, 7);
     ctx.fill();
 
-    ctx.font = '800 12.5px system-ui, sans-serif';
+    ctx.font = '800 12px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+    const themeTag = this.currentTheme ? this.currentTheme.shortLabel : '';
     const feverTxt = this.feverCharges > 0 ? ` · ⚡피버x${this.feverCharges}` : '';
     const shakeTxt = ` · 🙌흔들기x${this.shakeCharges}`;
+    const flyTxt = this.level >= 2 ? ' · 🛸방해물(정중앙포획!)' : '';
     const statusTxt =
       this.clawState === ClawState.AIMING
-        ? `LV.${this.level} · 🙂좌우 / 🙌팔벌려 하강${feverTxt}${shakeTxt}`
-        : `LV.${this.level} · 🏗️ 작동 중 (${this.feverCharges > 0 ? '⚡100%' : '70%'} 잡기)${feverTxt}${shakeTxt}`;
+        ? `ST.${this.level} [${themeTag}] · 🙂좌우/🙌하강${feverTxt}${shakeTxt}${flyTxt}`
+        : `ST.${this.level} [${themeTag}] · 🏗️ 작동 중${feverTxt}${shakeTxt}`;
     ctx.strokeText(statusTxt, barX + barW + 12, barY + 12);
     ctx.fillStyle = this.feverCharges > 0 ? '#fde047' : '#f8fafc';
     ctx.fillText(statusTxt, barX + barW + 12, barY + 12);
