@@ -19,13 +19,22 @@ export const MoleKind = {
   SHIELD_BOSS: 'SHIELD_BOSS',
   HEAL: 'HEAL',
   BOMB: 'BOMB',
-  DECOY_BOMB: 'DECOY_BOMB'
+  DECOY_BOMB: 'DECOY_BOMB',
+  TWIN: 'TWIN',
+  TRICKSTER: 'TRICKSTER',
+  ICE: 'ICE',
+  GIANT_HAMMER: 'GIANT_HAMMER'
 };
 
 export const INITIAL_HOLE_COUNT = 4;
 export const MAX_HOLE_COUNT = 9;
 export const HOLE_EXPAND_INTERVAL = 12; // Slowly expands 1 burrow per 12 whacks (12, 24, 36, 48, 60)
 export const SHIELD_BOSS_HP = 10; // Number of hammer swings over center boss to shatter barrier
+export const RUSH_WAVE_INTERVAL = 16; // First bonus Rush Wave at 16 whacks, then +20 whacks (16, 36, 56...)
+export const RUSH_WAVE_DURATION = 7.0;
+export const TWIN_SYNC_WINDOW = 0.65;
+export const ICE_SLOW_DURATION = 5.0;
+export const GIANT_HAMMER_DURATION = 6.0;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -51,6 +60,11 @@ export class MoleEngine {
     this.activeHoleCount = INITIAL_HOLE_COUNT;
     this.combo = 0;
     this.feverTimer = 0;
+    this.slowTimer = 0; // Ice Mole 5s slow motion buff
+    this.giantHammerTimer = 0; // Giant Hammer 6s AoE & Bomb-deflect buff
+    this.rushTimer = 0; // Bonus Rush Wave 7s bomb-free frenzy
+    this.nextRushAtWhacks = RUSH_WAVE_INTERVAL;
+    this.twinCounter = 0;
     this.elapsedTime = 0;
     this.spawnTimer = 0.6;
     this.nextBossAtWhacks = 8; // First mega boss wave around 8 whacks, then every ~14
@@ -211,6 +225,11 @@ export class MoleEngine {
     this.activeHoleCount = INITIAL_HOLE_COUNT;
     this.combo = 0;
     this.feverTimer = 0;
+    this.slowTimer = 0;
+    this.giantHammerTimer = 0;
+    this.rushTimer = 0;
+    this.nextRushAtWhacks = RUSH_WAVE_INTERVAL;
+    this.twinCounter = 0;
     this.elapsedTime = 0;
     this.spawnTimer = 0.55;
     this.nextBossAtWhacks = 8;
@@ -287,13 +306,95 @@ export class MoleEngine {
   }
 
   _pickRandomMoleKind() {
+    if (this.rushTimer > 0) {
+      return this.rng() < 0.65 ? MoleKind.NORMAL : MoleKind.GOLDEN;
+    }
     const r = this.rng();
-    if (r < 0.48) return MoleKind.NORMAL;
-    if (r < 0.65) return MoleKind.HELMET;
-    if (r < 0.77) return MoleKind.GOLDEN;
-    if (r < 0.88) return MoleKind.DECOY_BOMB;
-    if (r < 0.94) return MoleKind.BOMB;
+    if (r < 0.36) return MoleKind.NORMAL;
+    if (r < 0.50) return MoleKind.HELMET;
+    if (r < 0.60) return MoleKind.GOLDEN;
+    if (r < 0.70) return MoleKind.TRICKSTER;
+    if (r < 0.78) return MoleKind.ICE;
+    if (r < 0.85) return MoleKind.GIANT_HAMMER;
+    if (r < 0.92) return MoleKind.DECOY_BOMB;
+    if (r < 0.96) return MoleKind.BOMB;
     return MoleKind.HEAL;
+  }
+
+  /**
+   * Starts the 7-second Bomb-Free Bonus Rush Wave where burrows erupt rapidly with Normal & Golden moles!
+   */
+  startRushWave(duration = RUSH_WAVE_DURATION) {
+    this.rushTimer = duration;
+    // Purge any bombs/decoys already in holes so Rush Wave is 100% pure bonus fun
+    for (const h of this.holes) {
+      if (h.mole && (h.mole.kind === MoleKind.BOMB || h.mole.kind === MoleKind.DECOY_BOMB)) {
+        h.mole = null;
+      }
+    }
+    this.spawnTimer = 0.12;
+    this._spawnFloatingText('🌧️ 보너스 러시 웨이브!! 폭탄 없음! 전부 두드리세요!', this.width * 0.5, 134, '#f472b6', 1.32);
+    if (this.sound && typeof this.sound.playClawFever === 'function') {
+      this.sound.playClawFever();
+    }
+  }
+
+  /**
+   * Spawns a linked pair of Co-op Twin Moles across two empty burrows (hit both within TWIN_SYNC_WINDOW!).
+   */
+  spawnTwinPair(idxA = null, idxB = null) {
+    if (this.boss) return null;
+    const emptyHoles = this.holes.filter((h) => !h.mole);
+    if (emptyHoles.length < 2) return null;
+
+    let holeA = idxA != null && this.holes[idxA] && !this.holes[idxA].mole ? this.holes[idxA] : null;
+    let holeB = idxB != null && this.holes[idxB] && !this.holes[idxB].mole ? this.holes[idxB] : null;
+
+    if (!holeA) {
+      holeA = emptyHoles[Math.floor(this.rng() * emptyHoles.length)];
+    }
+    if (!holeB || holeB.index === holeA.index) {
+      const others = emptyHoles.filter((h) => h.index !== holeA.index);
+      // Prefer adjacent burrow on the same row for intuitive two-hand reach!
+      const sameRow = others.filter((h) => h.row === holeA.row);
+      const pool = sameRow.length > 0 ? sameRow : others;
+      holeB = pool[Math.floor(this.rng() * pool.length)];
+    }
+    if (!holeA || !holeB) return null;
+
+    this.twinCounter++;
+    const pairId = `TWIN_${this.twinCounter}`;
+    const speedFactor = Math.max(0.65, 1.0 - this.elapsedTime / 180);
+    const stayDuration = 3.1 * speedFactor;
+
+    holeA.mole = {
+      kind: MoleKind.TWIN,
+      hp: 1,
+      maxHp: 1,
+      popProgress: 0.08,
+      state: 'UP',
+      timer: 0,
+      stayDuration,
+      dizzyTimer: 0,
+      twinPairId: pairId,
+      partnerHoleIdx: holeB.index,
+      twinHitWindow: 0
+    };
+    holeB.mole = {
+      kind: MoleKind.TWIN,
+      hp: 1,
+      maxHp: 1,
+      popProgress: 0.08,
+      state: 'UP',
+      timer: 0,
+      stayDuration,
+      dizzyTimer: 0,
+      twinPairId: pairId,
+      partnerHoleIdx: holeA.index,
+      twinHitWindow: 0
+    };
+    this._spawnFloatingText('👯 쌍둥이 출현! 양손으로 동시 타격!', (holeA.x + holeB.x) * 0.5, Math.min(holeA.y, holeB.y) - 64, '#e879f9', 1.15);
+    return [holeA, holeB];
   }
 
   /**
@@ -366,6 +467,10 @@ export class MoleEngine {
     } else if (kind === MoleKind.HELMET) {
       hp = 2;
       stayDuration = 2.6 * speedFactor;
+    } else if (kind === MoleKind.TRICKSTER) {
+      stayDuration = 2.35 * speedFactor;
+    } else if (kind === MoleKind.ICE || kind === MoleKind.GIANT_HAMMER) {
+      stayDuration = 1.75 * speedFactor;
     } else if (kind === MoleKind.BOMB || kind === MoleKind.DECOY_BOMB) {
       stayDuration = 1.85 * speedFactor;
     } else if (kind === MoleKind.HEAL) {
@@ -380,7 +485,8 @@ export class MoleEngine {
       state: 'UP',
       timer: 0,
       stayDuration,
-      dizzyTimer: 0
+      dizzyTimer: 0,
+      teleportsLeft: kind === MoleKind.TRICKSTER ? 1 : 0
     };
     return hole;
   }
@@ -546,7 +652,10 @@ export class MoleEngine {
   }
 
   _checkHammerStrike(hx, hy, hammer) {
-    let hitAny = false;
+    let primaryHole = null;
+    const isGiant = this.giantHammerTimer > 0;
+    const reachMult = isGiant ? 1.45 : 1.18;
+
     for (const hole of this.holes) {
       const m = hole.mole;
       if (!m || m.state === 'STUNNED' || m.popProgress < 0.25) continue;
@@ -554,23 +663,52 @@ export class MoleEngine {
       const moleY = hole.y - m.popProgress * hole.rx * 0.72;
       const dx = hx - hole.x;
       const dy = hy - moleY;
-      const hitRadius = hole.rx * 1.18;
+      const hitRadius = hole.rx * reachMult;
 
       if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-        hitAny = true;
-        this._hitMole(hole);
+        primaryHole = hole;
         break;
       }
     }
-    return hitAny;
+
+    if (!primaryHole) return false;
+    this._hitMole(primaryHole, { isSplash: false, hammer });
+
+    // Giant Hammer Splash AoE: strikes neighboring burrows (within radius OR adjacent row/col)!
+    if (isGiant) {
+      const splashRadius = primaryHole.rx * 3.4;
+      this._spawnBurst(primaryHole.x, primaryHole.y - 18, '#fb923c', 18, 260);
+      for (const other of this.holes) {
+        if (other.index === primaryHole.index) continue;
+        const m = other.mole;
+        if (!m || m.state === 'STUNNED' || m.popProgress < 0.25) continue;
+        const dist = Math.hypot(other.x - primaryHole.x, other.y - primaryHole.y);
+        const isGridNeighbor = Math.abs(other.row - primaryHole.row) <= 1 && Math.abs(other.col - primaryHole.col) <= 1;
+        if (dist <= splashRadius || isGridNeighbor) {
+          this._hitMole(other, { isSplash: true, hammer });
+        }
+      }
+    }
+    return true;
   }
 
-  _hitMole(hole) {
+  _hitMole(hole, opts = {}) {
     const m = hole.mole;
-    if (!m) return;
+    if (!m || m.state === 'STUNNED') return;
     const hitY = hole.y - m.popProgress * hole.rx * 0.75;
 
     if (m.kind === MoleKind.BOMB || m.kind === MoleKind.DECOY_BOMB) {
+      if (this.giantHammerTimer > 0) {
+        // Giant Hammer safely deflects bombs for bonus points without heart damage!
+        hole.mole = null;
+        const pts = (this.feverTimer > 0 ? 2 : 1) * 15;
+        this._addScore(pts);
+        this._spawnBurst(hole.x, hitY, '#fb923c', 16, 220);
+        this._spawnFloatingText(`🔨🛡️ 폭탄 튕겨냄! +${pts}`, hole.x, hitY - 26, '#fb923c', 1.2);
+        if (this.sound && typeof this.sound.playMoleHelmet === 'function') this.sound.playMoleHelmet();
+        return;
+      }
+
       const wasDecoy = m.kind === MoleKind.DECOY_BOMB;
       hole.mole = null;
       this.combo = 0;
@@ -592,6 +730,82 @@ export class MoleEngine {
         this.state = 'GAMEOVER';
         this.onGameOver();
       }
+      return;
+    }
+
+    // Trickster Ninja Mole: teleports in a puff of smoke to another empty burrow on first hit!
+    if (m.kind === MoleKind.TRICKSTER && m.teleportsLeft > 0 && this.giantHammerTimer <= 0) {
+      const emptyOthers = this.holes.filter((h) => h.index !== hole.index && !h.mole);
+      if (emptyOthers.length > 0) {
+        const dest = emptyOthers[Math.floor(this.rng() * emptyOthers.length)];
+        hole.mole = null;
+        this._spawnBurst(hole.x, hitY, '#c084fc', 16, 190);
+        this._spawnFloatingText('💨 분신술! 뿅!', hole.x, hitY - 24, '#e879f9', 1.15);
+
+        dest.mole = {
+          kind: MoleKind.TRICKSTER,
+          hp: 1,
+          maxHp: 1,
+          popProgress: 0.78,
+          state: 'HOLD',
+          timer: 0,
+          stayDuration: Math.max(1.4, m.stayDuration * 0.88),
+          dizzyTimer: 0,
+          teleportsLeft: 0
+        };
+        this._spawnBurst(dest.x, dest.y - 24, '#a855f7', 12, 160);
+        if (this.sound && typeof this.sound.playClawSlip === 'function') this.sound.playClawSlip();
+        return;
+      }
+    }
+
+    // Twin Mole Co-op Simultaneous Strike!
+    if (m.kind === MoleKind.TWIN) {
+      const partnerHole = m.partnerHoleIdx != null ? this.holes[m.partnerHoleIdx] : null;
+      const partnerMole = partnerHole && partnerHole.mole && partnerHole.mole.kind === MoleKind.TWIN ? partnerHole.mole : null;
+
+      // Check if partner was hit within TWIN_SYNC_WINDOW OR another active hammer hovers over partnerhole!
+      const otherHammerNearPartner =
+        partnerHole &&
+        [this.hammers.LEFT, this.hammers.RIGHT].some(
+          (hm) =>
+            hm &&
+            hm.active &&
+            hm !== opts.hammer &&
+            Math.hypot(hm.x - partnerHole.x, hm.y - (partnerHole.y - partnerHole.rx * 0.55)) <= partnerHole.rx * 1.35
+        );
+
+      if (!partnerMole || partnerMole.twinHitWindow > 0 || otherHammerNearPartner || opts.isSplash) {
+        // Complete Co-op Twin Smash!
+        m.state = 'STUNNED';
+        m.dizzyTimer = 0.30;
+        m.twinHitWindow = 0;
+        let struckCount = 1;
+        if (partnerMole && partnerMole.state !== 'STUNNED') {
+          partnerMole.state = 'STUNNED';
+          partnerMole.dizzyTimer = 0.30;
+          partnerMole.twinHitWindow = 0;
+          struckCount = 2;
+        }
+        this.whackedCount += struckCount;
+        this.combo += struckCount;
+        const mult = this.feverTimer > 0 ? 2 : 1;
+        const totalPts = (struckCount === 2 ? 60 : 30) * mult;
+        this._addScore(totalPts);
+        this._spawnBurst(hole.x, hitY, '#e879f9', 16, 220);
+        if (partnerHole) this._spawnBurst(partnerHole.x, partnerHole.y - 25, '#fde047', 16, 220);
+        this._spawnFloatingText(`👯 합동 콤보! +${totalPts}`, hole.x, hitY - 30, '#e879f9', 1.28);
+        if (this.sound && typeof this.sound.playMoleGolden === 'function') this.sound.playMoleGolden();
+        this._checkHoleExpansion();
+        return;
+      }
+
+      // First twin struck: opens short sync window for partner hole!
+      m.twinHitWindow = TWIN_SYNC_WINDOW;
+      m.timer = Math.max(0, m.timer - 0.5);
+      this._spawnBurst(hole.x, hitY, '#f0abfc', 8, 130);
+      this._spawnFloatingText('⚡ 짝꿍도 빨리!', partnerHole.x, partnerHole.y - 45, '#fde047', 1.15);
+      if (this.sound && typeof this.sound.playMoleHelmet === 'function') this.sound.playMoleHelmet();
       return;
     }
 
@@ -631,6 +845,23 @@ export class MoleEngine {
       label = '💥 SMASH';
       color = '#38bdf8';
       if (this.sound && typeof this.sound.playMoleBonk === 'function') this.sound.playMoleBonk();
+    } else if (m.kind === MoleKind.TRICKSTER) {
+      basePts = 40;
+      label = '🥷 닌자 검거!';
+      color = '#c084fc';
+      if (this.sound && typeof this.sound.playMoleGolden === 'function') this.sound.playMoleGolden();
+    } else if (m.kind === MoleKind.ICE) {
+      basePts = 20;
+      label = '❄️ 슬로우 5초!';
+      color = '#67e8f9';
+      this.slowTimer = ICE_SLOW_DURATION;
+      if (this.sound && typeof this.sound.playClawFever === 'function') this.sound.playClawFever();
+    } else if (m.kind === MoleKind.GIANT_HAMMER) {
+      basePts = 25;
+      label = '🔨 왕망치 6초!';
+      color = '#fb923c';
+      this.giantHammerTimer = GIANT_HAMMER_DURATION;
+      if (this.sound && typeof this.sound.playMoleShieldBreak === 'function') this.sound.playMoleShieldBreak();
     } else if (m.kind === MoleKind.HEAL) {
       basePts = 15;
       label = '💖 +1❤️';
@@ -662,7 +893,25 @@ export class MoleEngine {
     if (!m) return;
     hole.mole = null;
 
-    if (m.kind === MoleKind.BOMB || m.kind === MoleKind.DECOY_BOMB || m.kind === MoleKind.HEAL) return;
+    // Bonus/item moles & Rush Wave moles retreat harmlessly without heart penalty!
+    if (
+      m.kind === MoleKind.BOMB ||
+      m.kind === MoleKind.DECOY_BOMB ||
+      m.kind === MoleKind.HEAL ||
+      m.kind === MoleKind.ICE ||
+      m.kind === MoleKind.GIANT_HAMMER ||
+      this.rushTimer > 0
+    ) {
+      return;
+    }
+
+    // If a Twin missed, clear partner cleanly so 1 missed pair deducts at most 1 heart
+    if (m.kind === MoleKind.TWIN && m.partnerHoleIdx != null) {
+      const pHole = this.holes[m.partnerHoleIdx];
+      if (pHole && pHole.mole && pHole.mole.twinPairId === m.twinPairId) {
+        pHole.mole = null;
+      }
+    }
 
     this.combo = 0;
     this.lives = Math.max(0, this.lives - 1);
@@ -733,6 +982,9 @@ export class MoleEngine {
   _updateEffects(dt) {
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - dt);
+    if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
+    if (this.giantHammerTimer > 0) this.giantHammerTimer = Math.max(0, this.giantHammerTimer - dt);
+    if (this.rushTimer > 0) this.rushTimer = Math.max(0, this.rushTimer - dt);
     if (this.boss && this.boss.shieldFlash > 0) {
       this.boss.shieldFlash = Math.max(0, this.boss.shieldFlash - dt);
     }
@@ -786,7 +1038,8 @@ export class MoleEngine {
           b.timer = 0;
         }
       } else if (b.state === 'HOLD') {
-        b.timer += safeDt;
+        const bossTimeScale = this.slowTimer > 0 ? 0.55 : 1.0;
+        b.timer += safeDt * bossTimeScale;
         if (b.timer >= b.stayDuration) {
           b.state = 'DOWN';
         }
@@ -813,18 +1066,42 @@ export class MoleEngine {
       return;
     }
 
-    // Standard Mole Spawner
-    this.spawnTimer -= safeDt;
-    if (this.spawnTimer <= 0) {
-      this.spawnMole();
-      const holeScale = Math.max(0.68, 1.0 - (this.activeHoleCount - INITIAL_HOLE_COUNT) * 0.055);
-      const baseInt = Math.max(0.45, (1.12 - Math.min(0.55, this.elapsedTime * 0.007)) * holeScale);
-      this.spawnTimer = baseInt * (0.72 + this.rng() * 0.48);
+    // Trigger 7-second Bomb-Free Bonus Rush Wave every ~20 whacks!
+    if (this.whackedCount >= this.nextRushAtWhacks && this.rushTimer <= 0) {
+      this.nextRushAtWhacks += 20;
+      this.startRushWave(RUSH_WAVE_DURATION);
     }
 
+    // Standard & Rush Mole Spawner
+    this.spawnTimer -= safeDt;
+    if (this.spawnTimer <= 0) {
+      if (this.rushTimer > 0) {
+        // Rapid burst: pop up to 2 normal/golden moles simultaneously during Bonus Rush!
+        this.spawnMole();
+        if (this.holes.filter((h) => !h.mole).length >= 2) this.spawnMole();
+        this.spawnTimer = 0.24;
+      } else {
+        const hasActiveTwin = this.holes.some((h) => h.mole && h.mole.kind === MoleKind.TWIN);
+        const emptyCount = this.holes.filter((h) => !h.mole).length;
+        if (!hasActiveTwin && emptyCount >= 2 && this.rng() < 0.16) {
+          this.spawnTwinPair();
+        } else {
+          this.spawnMole();
+        }
+        const holeScale = Math.max(0.68, 1.0 - (this.activeHoleCount - INITIAL_HOLE_COUNT) * 0.055);
+        const baseInt = Math.max(0.45, (1.12 - Math.min(0.55, this.elapsedTime * 0.007)) * holeScale);
+        this.spawnTimer = baseInt * (0.72 + this.rng() * 0.48);
+      }
+    }
+
+    const moleTimeScale = this.slowTimer > 0 ? 0.45 : 1.0;
     for (const hole of this.holes) {
       const m = hole.mole;
       if (!m) continue;
+
+      if (m.twinHitWindow > 0) {
+        m.twinHitWindow = Math.max(0, m.twinHitWindow - safeDt);
+      }
 
       if (m.state === 'UP') {
         m.popProgress += safeDt * 4.8;
@@ -834,12 +1111,12 @@ export class MoleEngine {
           m.timer = 0;
         }
       } else if (m.state === 'HOLD') {
-        m.timer += safeDt;
+        m.timer += safeDt * moleTimeScale;
         if (m.timer >= m.stayDuration) {
           m.state = 'DOWN';
         }
       } else if (m.state === 'DOWN') {
-        m.popProgress -= safeDt * 4.2;
+        m.popProgress -= safeDt * 4.2 * moleTimeScale;
         if (m.popProgress <= 0) {
           this._handleMissedMole(hole);
           if (this.state !== 'PLAYING') return;
@@ -880,9 +1157,25 @@ export class MoleEngine {
       // Render Giant Center Shield Boss front-and-center!
       this._renderCenterBoss(ctx, this.boss, w);
     } else {
+      // Draw Twin Electric Link Wires between linked Co-op Twin burrows!
+      this._renderTwinLinks(ctx);
       for (const hole of this.holes) {
         this._renderHole(ctx, hole);
       }
+    }
+
+    // Active Rush Wave / Slow Frost top banner indicators
+    if (this.rushTimer > 0 && !this.boss) {
+      ctx.save();
+      ctx.font = '900 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.9)';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.lineWidth = 4;
+      const rushLabel = `🌧️ 보너스 러시 웨이브! (${this.rushTimer.toFixed(1)}s) · 폭탄 ZERO!`;
+      ctx.strokeText(rushLabel, w * 0.5, 96);
+      ctx.fillText(rushLabel, w * 0.5, 96);
+      ctx.restore();
     }
 
     // 3. Swing Starburst Arc Trails
@@ -961,14 +1254,26 @@ export class MoleEngine {
     ctx.roundRect(36, boardTop - 10, w - 72, 10, 4);
     ctx.fill();
 
-    // Main Lush Lawn Pad
+    // Main Lush Lawn Pad (frost trim on Slow, radiant pink/gold border on Rush!)
     ctx.fillStyle = this._cachedLawnGrad;
-    ctx.strokeStyle = 'rgba(134, 239, 172, 0.45)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle =
+      this.slowTimer > 0
+        ? 'rgba(103, 232, 249, 0.85)'
+        : this.rushTimer > 0
+          ? 'rgba(244, 114, 182, 0.85)'
+          : 'rgba(134, 239, 172, 0.45)';
+    ctx.lineWidth = this.slowTimer > 0 || this.rushTimer > 0 ? 5 : 3;
     ctx.beginPath();
     ctx.roundRect(24, boardTop, w - 48, boardH, 28);
     ctx.fill();
     ctx.stroke();
+
+    if (this.slowTimer > 0) {
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.14)';
+      ctx.beginPath();
+      ctx.roundRect(24, boardTop, w - 48, boardH, 28);
+      ctx.fill();
+    }
 
     // Decorative Little Meadow Flowers in corners
     const flowers = [
@@ -1060,6 +1365,32 @@ export class MoleEngine {
     }
 
     ctx.restore();
+  }
+
+  _renderTwinLinks(ctx) {
+    const drawn = new Set();
+    for (const hole of this.holes) {
+      const m = hole.mole;
+      if (!m || m.kind !== MoleKind.TWIN || m.state === 'STUNNED' || m.partnerHoleIdx == null) continue;
+      if (drawn.has(m.twinPairId)) continue;
+      const partner = this.holes[m.partnerHoleIdx];
+      if (!partner || !partner.mole || partner.mole.kind !== MoleKind.TWIN || partner.mole.state === 'STUNNED') continue;
+      drawn.add(m.twinPairId);
+
+      const ay = hole.y - m.popProgress * hole.rx * 0.55;
+      const by = partner.y - partner.mole.popProgress * partner.rx * 0.55;
+      ctx.save();
+      ctx.strokeStyle = m.twinHitWindow > 0 || partner.mole.twinHitWindow > 0 ? '#fde047' : '#e879f9';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(hole.x, ay);
+      const midX = (hole.x + partner.x) * 0.5;
+      const midY = (ay + by) * 0.5 + Math.sin(this.elapsedTime * 18) * 10;
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(partner.x, by);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   _renderHole(ctx, hole) {
@@ -1234,7 +1565,7 @@ export class MoleEngine {
       return;
     }
 
-    // 3. Cute Moles (NORMAL, GOLDEN, HELMET, HEAL, GIANT SHIELD_BOSS)
+    // 3. Cute Moles (NORMAL, GOLDEN, HELMET, HEAL, TWIN, TRICKSTER, ICE, GIANT_HAMMER, GIANT SHIELD_BOSS)
     const bodyColor =
       mole.kind === MoleKind.GOLDEN
         ? '#facc15'
@@ -1244,7 +1575,15 @@ export class MoleEngine {
             ? '#a16207'
             : mole.kind === MoleKind.SHIELD_BOSS
               ? '#4f46e5'
-              : '#b45309';
+              : mole.kind === MoleKind.TWIN
+                ? '#c026d3'
+                : mole.kind === MoleKind.TRICKSTER
+                  ? '#312e81'
+                  : mole.kind === MoleKind.ICE
+                    ? '#38bdf8'
+                    : mole.kind === MoleKind.GIANT_HAMMER
+                      ? '#ea580c'
+                      : '#b45309';
 
     // Rounded Mole Body
     ctx.fillStyle = bodyColor;
@@ -1373,6 +1712,64 @@ export class MoleEngine {
       ctx.font = '900 18px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('💖', 0, -r * 0.88);
+    } else if (mole.kind === MoleKind.TWIN) {
+      // Twin lightning headband + glowing co-op ring if partner is primed!
+      ctx.fillStyle = '#f0abfc';
+      ctx.strokeStyle = '#701a75';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.82, -r * 0.62, r * 1.64, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(mole.twinHitWindow > 0 ? '⚡READY!' : '👯', 0, -r * 0.86);
+    } else if (mole.kind === MoleKind.TRICKSTER) {
+      // Ninja Stealth Headband + Cool Shades + Smoke Puff Emblem
+      ctx.fillStyle = '#1e1b4b';
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.86, -r * 0.60, r * 1.72, 10, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Pointed stealth goggles over eyes
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.62, -r * 0.36, r * 1.24, r * 0.24, 5);
+      ctx.fill();
+      ctx.font = '900 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(mole.teleportsLeft > 0 ? '💨' : '🥷', 0, -r * 0.86);
+    } else if (mole.kind === MoleKind.ICE) {
+      // Frosted Ice Crystal Crown!
+      ctx.fillStyle = '#cffafe';
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-12, -r * 0.84);
+      ctx.lineTo(-6, -r * 1.24);
+      ctx.lineTo(0, -r * 0.96);
+      ctx.lineTo(6, -r * 1.24);
+      ctx.lineTo(12, -r * 0.84);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('❄️', 0, -r * 0.90);
+    } else if (mole.kind === MoleKind.GIANT_HAMMER) {
+      // Miniature glowing power-up hammer icon!
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#9a3412';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-14, -r * 1.18, 28, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '900 15px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🔨', 0, -r * 0.96);
     } else if (mole.kind === MoleKind.SHIELD_BOSS && mole.hp > 0) {
       const shieldAlpha = mole.shieldFlash > 0 ? 0.65 : 0.30;
       ctx.fillStyle = `rgba(56, 189, 248, ${shieldAlpha})`;
@@ -1402,7 +1799,8 @@ export class MoleEngine {
     ctx.rotate(swingRad);
 
     const isFever = this.feverTimer > 0;
-    const scale = isFever ? 1.22 : 1.0;
+    const isGiant = this.giantHammerTimer > 0;
+    const scale = isGiant ? 1.58 : isFever ? 1.22 : 1.0;
     ctx.scale(scale, scale);
 
     // Gripped Wooden Handle + Grip Tape
@@ -1419,10 +1817,10 @@ export class MoleEngine {
     ctx.roundRect(34, -6, 16, 12, 3);
     ctx.fill();
 
-    // Big Squeaky Mallet Head
-    ctx.fillStyle = isFever ? '#fde047' : primaryColor;
-    ctx.strokeStyle = isFever ? '#f97316' : rimColor;
-    ctx.lineWidth = 3.5;
+    // Big Squeaky Mallet Head (King Giant Hammer glows Fiery Gold/Orange!)
+    ctx.fillStyle = isGiant ? '#fb923c' : isFever ? '#fde047' : primaryColor;
+    ctx.strokeStyle = isGiant ? '#fde047' : isFever ? '#f97316' : rimColor;
+    ctx.lineWidth = isGiant ? 4.5 : 3.5;
     ctx.beginPath();
     ctx.roundRect(-24, -28, 36, 56, 10);
     ctx.fill();
@@ -1443,11 +1841,15 @@ export class MoleEngine {
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
 
     ctx.textAlign = 'left';
+    const buffs = [];
+    if (this.feverTimer > 0) buffs.push(`🔥2배(${this.feverTimer.toFixed(1)}s)`);
+    if (this.slowTimer > 0) buffs.push(`❄️슬로우(${this.slowTimer.toFixed(1)}s)`);
+    if (this.giantHammerTimer > 0) buffs.push(`🔨왕망치(${this.giantHammerTimer.toFixed(1)}s)`);
+    if (this.rushTimer > 0) buffs.push(`🌧️러시(${this.rushTimer.toFixed(1)}s)`);
+    const buffStr = buffs.length > 0 ? ` · ${buffs.join(' ')}` : '';
     const leftTxt = this.boss
-      ? `🛡️ 거대 보스 출현! 망치를 보스 위에 대고 빠르게 휘두르세요! (${this.boss.hp} 남음)`
-      : this.feverTimer > 0
-        ? `🔥 피버 2배!! (${this.feverTimer.toFixed(1)}s) · 콤보 ${this.combo}`
-        : `🔨 양손 내리치기 · 콤보 ${this.combo}`;
+      ? `🛡️ 거대 보스! 위에서 마구 휘두르세요! (${this.boss.hp} 남음)`
+      : `🔨 양손 내리치기 · 콤보 ${this.combo}${buffStr}`;
     ctx.strokeText(leftTxt, 26, h - 22);
     ctx.fillStyle = this.boss || this.feverTimer > 0 ? '#fde047' : '#f8fafc';
     ctx.fillText(leftTxt, 26, h - 22);

@@ -1,11 +1,16 @@
 import { CONFIG } from '../js/config.js';
 import {
+  GIANT_HAMMER_DURATION,
   HOLE_EXPAND_INTERVAL,
+  ICE_SLOW_DURATION,
   INITIAL_HOLE_COUNT,
   MAX_HOLE_COUNT,
   MoleEngine,
   MoleKind,
-  SHIELD_BOSS_HP
+  RUSH_WAVE_DURATION,
+  RUSH_WAVE_INTERVAL,
+  SHIELD_BOSS_HP,
+  TWIN_SYNC_WINDOW
 } from '../js/game/mole/moleEngine.js';
 
 let passed = 0;
@@ -263,6 +268,150 @@ function runTests() {
     renderErr = err;
   }
   assert(renderErr === null, 'Headless render draws meadow stage, mole-hat decoy bombs, and Giant Center Boss without errors');
+
+  // 10. Gimmick 1: Linked Co-op Twin Moles (both burrows must be struck within TWIN_SYNC_WINDOW!)
+  const gEngine = new MoleEngine(1280, 720, null, mockSfx, () => 0.5);
+  gEngine.start();
+  gEngine.spawnTimer = 999;
+  const twinHoles = gEngine.spawnTwinPair(0, 1);
+  assert(
+    twinHoles &&
+      twinHoles.length === 2 &&
+      twinHoles[0].mole.kind === MoleKind.TWIN &&
+      twinHoles[1].mole.kind === MoleKind.TWIN &&
+      twinHoles[0].mole.partnerHoleIdx === twinHoles[1].index,
+    'Gimmick 1: spawnTwinPair creates linked Co-op Twin moles across 2 burrows'
+  );
+  twinHoles[0].mole.popProgress = 1.0;
+  twinHoles[0].mole.state = 'HOLD';
+  twinHoles[1].mole.popProgress = 1.0;
+  twinHoles[1].mole.state = 'HOLD';
+  gEngine.whackHole(0);
+  assert(
+    twinHoles[0].mole.twinHitWindow > 0 && twinHoles[0].mole.state !== 'STUNNED' && gEngine.score === 0,
+    `1st Twin strike primes sync window (${TWIN_SYNC_WINDOW}s) while waiting for partner hit`
+  );
+  gEngine.update(0.15, performance.now(), null, true);
+  gEngine.whackHole(1);
+  assert(
+    twinHoles[0].mole.state === 'STUNNED' &&
+      twinHoles[1].mole.state === 'STUNNED' &&
+      gEngine.whackedCount === 2 &&
+      gEngine.score === 60,
+    '2nd Twin strike within sync window defeats both Co-op Twins together (+60 pts)'
+  );
+
+  // 11. Gimmick 2: Trickster Ninja Mole teleports to another empty burrow on 1st strike
+  gEngine.start();
+  gEngine.spawnTimer = 999;
+  const trickOrigin = gEngine.spawnMole(0, MoleKind.TRICKSTER);
+  trickOrigin.mole.popProgress = 1.0;
+  trickOrigin.mole.state = 'HOLD';
+  gEngine.whackHole(0);
+  const movedHole = gEngine.holes.find((h) => h.index !== 0 && h.mole && h.mole.kind === MoleKind.TRICKSTER);
+  assert(
+    trickOrigin.mole === null && movedHole && movedHole.mole.teleportsLeft === 0 && gEngine.whackedCount === 0,
+    `Gimmick 2: Trickster Ninja teleports in smoke from hole #0 -> hole #${movedHole?.index} on 1st hit`
+  );
+  gEngine.whackHole(movedHole.index);
+  assert(
+    movedHole.mole.state === 'STUNNED' && gEngine.whackedCount === 1 && gEngine.score === 40,
+    '2nd hit after teleport captures Trickster Ninja mole for +40 bonus pts'
+  );
+
+  // 12. Gimmick 3: Ice Slow-Motion & Giant Hammer AoE + Bomb Immunity!
+  gEngine.start();
+  gEngine.spawnTimer = 999;
+  const iceHole = gEngine.spawnMole(0, MoleKind.ICE);
+  const normSlowHole = gEngine.spawnMole(1, MoleKind.NORMAL);
+  iceHole.mole.popProgress = 1.0;
+  iceHole.mole.state = 'HOLD';
+  normSlowHole.mole.popProgress = 1.0;
+  normSlowHole.mole.state = 'HOLD';
+  gEngine.whackHole(0);
+  gEngine.update(1.0, performance.now(), null, true);
+  assert(
+    gEngine.slowTimer > 3.5 && normSlowHole.mole && normSlowHole.mole.timer < 0.65,
+    `Gimmick 3a: Ice Mole activates ${ICE_SLOW_DURATION}s slow motion slowing mole retreat (timer=${normSlowHole.mole.timer.toFixed(2)}s)`
+  );
+
+  // Giant Hammer Item: AoE splash + safe Bomb deflection!
+  gEngine.start();
+  gEngine.spawnTimer = 999;
+  const ghHole = gEngine.spawnMole(0, MoleKind.GIANT_HAMMER);
+  ghHole.mole.popProgress = 1.0;
+  ghHole.mole.state = 'HOLD';
+  gEngine.whackHole(0);
+  assert(
+    gEngine.giantHammerTimer === GIANT_HAMMER_DURATION && gEngine.score === 25,
+    `Gimmick 3b: Giant Hammer Item activates ${GIANT_HAMMER_DURATION}s power-up (+25 pts)`
+  );
+
+  // Put Normal + Decoy Bomb adjacent on row 0; one Giant Hammer strike hits both & deflects Decoy Bomb safely!
+  gEngine.holes.forEach((h) => { h.mole = null; });
+  const aoeTarget = gEngine.spawnMole(0, MoleKind.NORMAL);
+  const aoeAdjacent = gEngine.spawnMole(1, MoleKind.DECOY_BOMB);
+  aoeTarget.mole.popProgress = 1.0;
+  aoeTarget.mole.state = 'HOLD';
+  aoeAdjacent.mole.popProgress = 1.0;
+  aoeAdjacent.mole.state = 'HOLD';
+  const livesBeforeGiant = gEngine.lives;
+  gEngine.whackHole(0);
+  assert(
+    aoeTarget.mole.state === 'STUNNED' &&
+      aoeAdjacent.mole === null &&
+      gEngine.lives === livesBeforeGiant &&
+      gEngine.score === 25 + 10 + 15,
+    'Giant Hammer splashes adjacent burrows AND safely deflects Decoy Bomb (+15 pts, 0 hearts lost!)'
+  );
+
+  // 13. Gimmick 4: Bonus Rush Wave (bomb-free high-speed wave + no miss penalty)
+  gEngine.start();
+  gEngine.spawnTimer = 999;
+  gEngine.nextBossAtWhacks = 22; // Boss #1 cleared at 8; next boss at 22
+  gEngine.whackedCount = RUSH_WAVE_INTERVAL;
+  const preBombHole = gEngine.spawnMole(2, MoleKind.DECOY_BOMB);
+  preBombHole.mole.popProgress = 1.0;
+  gEngine.update(0.05, performance.now(), null, true); // Triggers Bonus Rush Wave at RUSH_WAVE_INTERVAL!
+  const anyBombLeft = gEngine.holes.some((h) => h.mole && (h.mole.kind === MoleKind.BOMB || h.mole.kind === MoleKind.DECOY_BOMB));
+  assert(
+    gEngine.rushTimer > RUSH_WAVE_DURATION - 0.5 && !anyBombLeft,
+    `Gimmick 4: Reaching ${RUSH_WAVE_INTERVAL} whacks launches ${RUSH_WAVE_DURATION}s Bonus Rush Wave and clears bombs`
+  );
+  // Step multiple spawns during Rush Wave and ensure ONLY NORMAL/GOLDEN appear, and missed moles cost 0 hearts!
+  let sawAnyBombInRush = false;
+  for (let i = 0; i < 40; i++) {
+    gEngine.update(0.08, performance.now(), null, true);
+    for (const h of gEngine.holes) {
+      if (h.mole && h.mole.kind !== MoleKind.NORMAL && h.mole.kind !== MoleKind.GOLDEN) {
+        sawAnyBombInRush = true;
+      }
+    }
+  }
+  const rushMissedLives = gEngine.lives;
+  assert(
+    !sawAnyBombInRush && rushMissedLives === 5,
+    'Bonus Rush Wave spawns only Normal & Golden moles with zero bomb or miss penalty'
+  );
+
+  // 14. Full Headless Render pass covering ALL new gimmick visual elements (Twin link, Ninja, Ice, Giant Hammer, Rush banner)
+  gEngine.slowTimer = 3.0;
+  gEngine.giantHammerTimer = 4.0;
+  gEngine.rushTimer = 5.0;
+  gEngine.hammers.LEFT.active = true;
+  gEngine.hammers.RIGHT.active = true;
+  gEngine.holes.forEach((h) => { h.mole = null; });
+  gEngine.spawnTwinPair(0, 1);
+  gEngine.spawnMole(2, MoleKind.TRICKSTER);
+  gEngine.spawnMole(3, MoleKind.ICE);
+  gEngine.holes.forEach((h) => { if (h.mole) h.mole.popProgress = 1.0; });
+  let fullGimmickRenderErr = null;
+  try {
+    gEngine.render(makeMockCtx());
+  } catch (err) {
+    fullGimmickRenderErr = err;
+  }
+  assert(fullGimmickRenderErr === null, 'Headless render draws Twin arcs, Trickster Ninja, Ice Frost, Giant Hammer & Rush banner cleanly');
 
   console.log(`\nMole Tests: ${passed}/${total} passed.`);
   if (passed !== total) process.exit(1);
