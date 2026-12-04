@@ -751,7 +751,41 @@ function runTests() {
   }
   assert(
     freqEng.flyingHazards.length === 0 && freqEng.hazardRespawnTimer >= 5.5,
-    `Flying hazard leaves pit for ~6.5s rest breather after crossing (respawnTimer=${freqEng.hazardRespawnTimer.toFixed(1)}s)`
+    `Flying hazard leaves pit for rest breather after crossing (respawnTimer=${freqEng.hazardRespawnTimer.toFixed(1)}s)`
+  );
+
+  // 15g. Capturing & removing flying hazard triggers long level-scaled respawn cooldown (22s -> 19s -> 16s -> 10s)
+  const capLv2 = freqEng.getHazardCaptureRespawnDelay(2);
+  const capLv3 = freqEng.getHazardCaptureRespawnDelay(3);
+  const capLv5 = freqEng.getHazardCaptureRespawnDelay(5);
+  const capLv7 = freqEng.getHazardCaptureRespawnDelay(7);
+  freqEng.hazardRespawnTimer = 0;
+  freqEng.flyingHazards = [
+    {
+      ...freqEng.currentTheme.hazard,
+      id: 'FLY_CAP_DELAY',
+      radius: 26,
+      x: freqEng.claw.x,
+      y: freqEng.claw.y + 58,
+      baseY: freqEng.claw.y + 58,
+      vx: 0,
+      phase: 0,
+      amp: 0,
+      freq: 1,
+      hitCooldown: 0,
+      disruptMode: 'BUMP'
+    }
+  ];
+  freqEng.level = 3;
+  freqEng.clawState = ClawState.AIMING;
+  freqEng.triggerDrop();
+  for (let i = 0; i < 15; i++) {
+    freqEng.update(0.02, performance.now(), null, null, true);
+    if (freqEng.clawState === ClawState.CARRY_UP) break;
+  }
+  assert(
+    capLv2 === 22 && capLv3 === 19 && capLv5 === 13 && capLv7 === 10 && freqEng.hazardRespawnTimer >= 18.5,
+    `Capturing flying hazard grants long level-scaled safe delay (Lv2=${capLv2}s > Lv3=${capLv3}s > Lv5=${capLv5}s >= Lv7=${capLv7}s; actual=${freqEng.hazardRespawnTimer.toFixed(1)}s)`
   );
 
   // 15e. Headless render across all 8 stage themes + their hazards succeeds error-free

@@ -1549,8 +1549,9 @@ export class ClawEngine {
           h.passesRemaining--;
           if (h.passesRemaining <= 0) {
             // Fly away for a calm breather interval before next visit (reduces frequency!)
+            const passCooldown = Math.max(4.5, 7.5 - Math.max(0, this.level - 2) * 0.6);
             this.flyingHazards.splice(i, 1);
-            this.hazardRespawnTimer = Math.max(this.hazardRespawnTimer, 6.5);
+            this.hazardRespawnTimer = Math.max(this.hazardRespawnTimer, passCooldown);
             continue;
           }
         }
@@ -1562,9 +1563,18 @@ export class ClawEngine {
     }
   }
 
+  /**
+   * Returns a long cooldown (in seconds) before a captured/removed flying hazard respawns,
+   * scaled inversely with stage level (Lv2: 22s -> Lv3: 19s -> Lv4: 16s -> Lv5: 13s -> Lv6+: 10s).
+   */
+  getHazardCaptureRespawnDelay(level = this.level) {
+    return Math.max(10, 22 - Math.max(0, level - 2) * 3);
+  }
+
   _captureFlyingHazardAsPrize(h, index) {
     this.flyingHazards.splice(index, 1);
-    this.hazardRespawnTimer = 7.0;
+    const respawnSec = this.getHazardCaptureRespawnDelay(this.level);
+    this.hazardRespawnTimer = Math.max(this.hazardRespawnTimer, respawnSec);
     const prize = {
       ...h,
       radius: (h.radiusX + h.radiusY) * 0.46,
@@ -1578,7 +1588,13 @@ export class ClawEngine {
     this.claw.grabSuccess = true;
     this.clawState = ClawState.CARRY_UP;
     this._spawnBurst(h.x, h.y, '#4ade80', 16, 190);
-    this._spawnFloatingText(`🎯 정중앙 일치! ${h.name} 컬렉션 합류!`, this.claw.x, this.claw.y - 28, '#4ade80', 1.25);
+    this._spawnFloatingText(
+      `🎯 정중앙 제거! ${h.name} 컬렉션 (${respawnSec}초 안전!)`,
+      this.claw.x,
+      this.claw.y - 28,
+      '#4ade80',
+      1.2
+    );
     this.celebrateCollection('GRAB', prize);
     if (this.sound && typeof this.sound.playClawGrab === 'function') {
       this.sound.playClawGrab();
@@ -3183,7 +3199,12 @@ export class ClawEngine {
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
     const feverTxt = this.feverCharges > 0 ? ` · ⚡피버x${this.feverCharges}` : '';
     const shakeTxt = ` · 🙌흔들x${this.shakeCharges}`;
-    const flyTxt = this.level >= 2 ? ' · 🎯방해물' : '';
+    const flyTxt =
+      this.level >= 2
+        ? this.flyingHazards.length === 0 && this.hazardRespawnTimer > 0
+          ? ` · 🛡️안전${Math.ceil(this.hazardRespawnTimer)}s`
+          : ' · 🎯방해물'
+        : '';
     const statusTxt =
       this.clawState === ClawState.AIMING
         ? `ST.${this.level} · 🙌팔벌려 하강${feverTxt}${shakeTxt}${flyTxt}`
