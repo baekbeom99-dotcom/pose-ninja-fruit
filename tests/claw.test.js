@@ -9,6 +9,7 @@ import {
   MID_MOVE_DROP_PROB,
   MIN_DOLL_COVERAGE,
   PLUSH_RESTITUTION,
+  SHELF_PET_TARGET_RADIUS,
   checkArmsClap,
   checkArmsSpread,
   computeDollCoverage
@@ -426,23 +427,110 @@ function runTests() {
     'A-5 Completing Fuggler + Monchhichi + Usahana trio grants +500 bonus and full heart restore'
   );
 
-  // 12. Headless render test across all 14 doll varieties + special capsule/bomb & fever claw
+  // 12. Animated Collection Pets: Uniform Side Size, Row Jumping, Screen Wrap (R->L), Interactions & Celebrations
+  const petEng = new ClawEngine(1280, 720, null, mockSfx);
+  petEng.start();
+  const smallChick = { ...CLAW_DOLL_TYPES[0] }; // radiusX=22, radiusY=23
+  const giantPanda = { ...CLAW_DOLL_TYPES.find((d) => d.kind === 'PANDA') }; // radiusX=44, radiusY=44
+  petEng._awardCaughtDoll(smallChick);
+  petEng._awardCaughtDoll(giantPanda);
+
+  assert(
+    petEng.collectionPets.length === 2,
+    'Catching dolls spawns living animated collection pets on side shelves'
+  );
+  const pSmall = petEng.collectionPets[0];
+  const pLarge = petEng.collectionPets[1];
+  const visualRadiusSmall = Math.max(smallChick.radiusX, smallChick.radiusY) * pSmall.shelfScale;
+  const visualRadiusLarge = Math.max(giantPanda.radiusX, giantPanda.radiusY) * pLarge.shelfScale;
+  assert(
+    Math.abs(visualRadiusSmall - SHELF_PET_TARGET_RADIUS) < 0.01 &&
+      Math.abs(visualRadiusLarge - SHELF_PET_TARGET_RADIUS) < 0.01,
+    `Left/Right collection dolls share identical uniform size (${visualRadiusSmall.toFixed(1)}px == ${visualRadiusLarge.toFixed(1)}px)`
+  );
+
+  // Screen right-edge -> left-edge wrap around & row jumping
+  pSmall.x = petEng.width + 15;
+  pSmall.vx = 140;
+  pSmall.grounded = true;
+  pSmall.row = 0;
+  pSmall.jumpCooldown = 0;
+  pSmall.interactCooldown = 5;
+  pLarge.interactCooldown = 5;
+  petEng.update(0.05, performance.now(), null, null, true);
+  petEng.update(0.05, performance.now(), null, null, true);
+  assert(
+    pSmall.x < 80 && pSmall.row !== pSmall.targetRow && !pSmall.grounded,
+    `Pet wraps from right screen edge -> left edge (x=${pSmall.x.toFixed(1)}) and jumps to another shelf row (${pSmall.row}->${pSmall.targetRow})`
+  );
+
+  // Pet-to-pet interaction when meeting on same shelf row
+  const row0Y = petEng.getShelfRowYs()[0];
+  pSmall.row = 0;
+  pSmall.targetRow = 0;
+  pSmall.y = row0Y;
+  pSmall.grounded = true;
+  pSmall.x = 120;
+  pSmall.vx = 40;
+  pSmall.interactCooldown = 0;
+
+  pLarge.row = 0;
+  pLarge.targetRow = 0;
+  pLarge.y = row0Y;
+  pLarge.grounded = true;
+  pLarge.x = 148;
+  pLarge.vx = -40;
+  pLarge.interactCooldown = 0;
+  petEng.update(0.04, performance.now(), null, null, true);
+  assert(
+    pSmall.bubbleTimer > 0 && pLarge.bubbleTimer > 0 && pSmall.vx < 0 && pLarge.vx > 0,
+    'Pets interact playfully (speech bubbles + hop + bounce apart) when meeting on the same shelf'
+  );
+
+  // Celebrations on GRAB and EXIT box center vanish
+  petEng.particles = [];
+  petEng.celebrateCollection('GRAB', smallChick);
+  assert(
+    pSmall.celebrateTimer > 0 && pSmall.vy < 0 && petEng.particles.length > 0,
+    'Collection pets jump and emit confetti celebration when claw grabs a doll'
+  );
+
+  const cLayout = petEng.getLayout();
+  const expectedExitCenterY = (cLayout.dividerTopY + (cLayout.cabBottom - 12)) * 0.5;
+  petEng.claw.heldDoll = { ...CLAW_DOLL_TYPES[2] };
+  petEng._releaseDollToChute();
+  assert(
+    petEng.chuteDolls.length === 1 && Math.abs(petEng.chuteDolls[0].targetCenterY - expectedExitCenterY) < 1,
+    'Dropped doll targets exact vertical center of EXIT box before vanishing'
+  );
+  let sawVanishingAtCenter = false;
+  for (let i = 0; i < 60; i++) {
+    petEng.update(0.02, performance.now(), null, null, true);
+    if (petEng.chuteDolls[0] && petEng.chuteDolls[0].isVanishing && petEng.chuteDolls[0].scale < 0.9) {
+      sawVanishingAtCenter = true;
+    }
+    if (petEng.chuteDolls.length === 0) break;
+  }
+  assert(
+    sawVanishingAtCenter && petEng.chuteDolls.length === 0 && petEng.collectionPets.length === 3,
+    'Doll shrinks & vanishes at EXIT box center, triggering WIN celebration and adding 3rd pet'
+  );
+
+  // 13. Headless render test across all 14 doll varieties + special capsule/bomb, pets & bubbles
   const renderEng = new ClawEngine(1280, 720, null, mockSfx, () => 0.5);
   renderEng.start();
   renderEng.dolls = CLAW_DOLL_TYPES.map((spec, idx) => ({ ...spec, x: 520 + (idx % 6) * 60, y: 580 }));
-  renderEng.caughtDolls.push(
-    CLAW_DOLL_TYPES[0],
-    CLAW_DOLL_TYPES.find((d) => d.kind === 'FUGGLER'),
-    CLAW_DOLL_TYPES.find((d) => d.kind === 'MONCHHICHI'),
-    CLAW_DOLL_TYPES.find((d) => d.kind === 'USAHANA')
-  );
+  renderEng._awardCaughtDoll(CLAW_DOLL_TYPES[0]);
+  renderEng._awardCaughtDoll(CLAW_DOLL_TYPES.find((d) => d.kind === 'FUGGLER'));
+  renderEng._awardCaughtDoll(CLAW_DOLL_TYPES.find((d) => d.kind === 'MONCHHICHI'));
+  renderEng._awardCaughtDoll(CLAW_DOLL_TYPES.find((d) => d.kind === 'USAHANA'));
   let renderErr = null;
   try {
     renderEng.render(makeMockCtx());
   } catch (err) {
     renderErr = err;
   }
-  assert(renderErr === null, 'Headless render draws all 14 cute doll styles & angled claw assembly without errors');
+  assert(renderErr === null, 'Headless render draws all 14 cute doll styles, pets, bubbles & EXIT glow without errors');
 
   console.log(`\nClaw Tests: ${passed}/${total} passed.`);
   if (passed !== total) process.exit(1);

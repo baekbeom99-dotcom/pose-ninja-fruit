@@ -31,6 +31,7 @@ export const MID_MOVE_DROP_PROB = 0.3;
 export const MIN_DOLL_COVERAGE = 0.55;
 export const CLAW_GRIP_HALF_WIDTH = 58;
 export const PLUSH_RESTITUTION = 0.0; // Plush dolls are soft cotton — completely inelastic!
+export const SHELF_PET_TARGET_RADIUS = 24; // Uniform normalized size for all caught dolls on both L/R shelves
 
 export const CLAW_DOLL_TYPES = [
   {
@@ -327,6 +328,8 @@ export class ClawEngine {
     this.clapArmed = true;
 
     this.caughtDolls = [];
+    this.collectionPets = []; // Living animated pets roaming & interacting on side shelves
+    this.exitEffects = []; // Vanishing glow rings in EXIT box center
     this.dolls = [];
     this.chuteDolls = [];
     this.particles = [];
@@ -437,6 +440,206 @@ export class ClawEngine {
     };
   }
 
+  /**
+   * Returns shelf ledge standing Y coordinates (from bottom row 0 upward).
+   */
+  getShelfRowYs(layout = this.getLayout()) {
+    const ys = [];
+    for (let r = 0; r < 5; r++) {
+      const ledgeY = layout.cabBottom - 16 - r * 88;
+      if (ledgeY < layout.cabTop + 110) break;
+      ys.push(ledgeY - 26);
+    }
+    return ys.length > 0 ? ys : [layout.cabBottom - 42];
+  }
+
+  /**
+   * Uniform shelf size so Left & Right collection pets have identical visual size regardless of pit doll size.
+   */
+  getUniformShelfScale(doll) {
+    const baseR = Math.max(20, Math.max(doll.radiusX || 30, doll.radiusY || 30));
+    return SHELF_PET_TARGET_RADIUS / baseR;
+  }
+
+  /**
+   * Adds a newly caught doll as an active animated mascot on the side collection shelves.
+   */
+  _addCollectionPet(doll) {
+    const layout = this.getLayout();
+    const idx = Math.max(0, this.caughtDolls.length - 1);
+    const slot = this.getShelfSlotPosition(idx, layout);
+    const rowYs = this.getShelfRowYs(layout);
+    const row = clamp(slot.row, 0, rowYs.length - 1);
+    const shelfScale = this.getUniformShelfScale(doll);
+
+    const pet = {
+      id: `${doll.id}_pet_${idx}`,
+      doll,
+      shelfScale,
+      x: slot.x,
+      y: rowYs[row] - 18,
+      vx: (this.rng() < 0.5 ? 1 : -1) * (44 + this.rng() * 24),
+      vy: -220, // Cute arrival hop
+      row,
+      targetRow: row,
+      grounded: false,
+      jumpCooldown: 1.4 + this.rng() * 2.2,
+      interactCooldown: 1.5,
+      bubbleText: '✨ 짠!',
+      bubbleTimer: 1.4,
+      danceTimer: 0,
+      celebrateTimer: 1.1,
+      squash: 0,
+      tilt: 0
+    };
+    this.collectionPets.push(pet);
+    return pet;
+  }
+
+  /**
+   * Triggers celebratory jumps, speech bubbles, and confetti across all collection pets!
+   * Called both on successful claw GRAB and upon final WIN delivery in EXIT box.
+   */
+  celebrateCollection(eventType = 'GRAB', doll = null) {
+    const layout = this.getLayout();
+    const isWin = eventType === 'WIN';
+    const phrases = isWin
+      ? ['🎉 환영해!', '🎊 최고야!', '💖 얏호!', '✨ 파티!']
+      : ['🙌 잡았다!', '👏 아자!', '✨ 가자!'];
+
+    for (let i = 0; i < this.collectionPets.length; i++) {
+      const p = this.collectionPets[i];
+      p.vy = isWin ? -(380 + (i % 3) * 45) : -(250 + (i % 2) * 40);
+      p.grounded = false;
+      p.celebrateTimer = isWin ? 1.5 : 0.9;
+      p.danceTimer = isWin ? 1.5 : 0.8;
+      p.bubbleText = phrases[i % phrases.length];
+      p.bubbleTimer = isWin ? 1.7 : 1.1;
+      this._spawnBurst(p.x, p.y - 16, isWin ? '#fde047' : '#4ade80', isWin ? 10 : 6, isWin ? 170 : 120);
+    }
+
+    // Celebrate along Left & Right side shelves even when collection starts filling up
+    if (isWin) {
+      this._spawnBurst(layout.leftMarginRight * 0.5, layout.cabTop + 140, '#f472b6', 14, 190);
+      this._spawnBurst((layout.rightMarginLeft + this.width) * 0.5, layout.cabTop + 140, '#38bdf8', 14, 190);
+    } else if (doll) {
+      this._spawnBurst(this.claw.x, this.claw.y, '#4ade80', 10, 150);
+    }
+  }
+
+  /**
+   * Updates roaming collection pets: walking, jumping between shelf rows,
+   * right-edge -> left-edge screen wrap-around, and cute pet-to-pet interactions!
+   */
+  _updateCollectionPets(dt) {
+    if (this.collectionPets.length === 0) return;
+    const layout = this.getLayout();
+    const rowYs = this.getShelfRowYs(layout);
+    const numRows = rowYs.length;
+
+    for (const p of this.collectionPets) {
+      if (p.jumpCooldown > 0) p.jumpCooldown = Math.max(0, p.jumpCooldown - dt);
+      if (p.interactCooldown > 0) p.interactCooldown = Math.max(0, p.interactCooldown - dt);
+      if (p.bubbleTimer > 0) p.bubbleTimer = Math.max(0, p.bubbleTimer - dt);
+      if (p.danceTimer > 0) p.danceTimer = Math.max(0, p.danceTimer - dt);
+      if (p.celebrateTimer > 0) p.celebrateTimer = Math.max(0, p.celebrateTimer - dt);
+      if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 5);
+
+      // Horizontal walk
+      p.x += p.vx * dt;
+
+      // Wrap around screen edges: exit Right -> enter Left (and exit Left -> enter Right)
+      if (p.x > this.width + 18) {
+        p.x = -16;
+      } else if (p.x < -18) {
+        p.x = this.width + 16;
+      }
+
+      // Periodically jump to a different shelf row!
+      if (p.grounded && p.jumpCooldown <= 0 && numRows > 1) {
+        let nextRow = p.row;
+        if (p.row === 0) nextRow = 1;
+        else if (p.row >= numRows - 1) nextRow = p.row - 1;
+        else nextRow = this.rng() < 0.5 ? p.row + 1 : p.row - 1;
+
+        p.targetRow = nextRow;
+        p.grounded = false;
+        p.vy = nextRow > p.row ? -535 : -245;
+        p.jumpCooldown = 2.0 + this.rng() * 2.4;
+      }
+
+      // Gravity & landing onto target shelf row
+      if (!p.grounded) {
+        p.vy += 1180 * dt;
+        p.y += p.vy * dt;
+        const targetY = rowYs[clamp(p.targetRow, 0, numRows - 1)];
+        if (p.vy > 0 && p.y >= targetY) {
+          p.y = targetY;
+          p.row = clamp(p.targetRow, 0, numRows - 1);
+          p.vy = 0;
+          p.grounded = true;
+          p.squash = 1.0;
+        }
+      } else {
+        p.y = rowYs[clamp(p.row, 0, numRows - 1)];
+      }
+
+      // Cute walk bob & celebration tilt
+      if (p.celebrateTimer > 0 || p.danceTimer > 0) {
+        p.tilt = Math.sin(this.elapsedTime * 18) * 0.24;
+      } else if (p.grounded) {
+        p.tilt = Math.sin(this.elapsedTime * 10 + p.x * 0.05) * 0.09;
+      } else {
+        p.tilt = clamp(p.vx * 0.002, -0.18, 0.18);
+      }
+    }
+
+    // Pet-to-Pet Cute Interactions when meeting on the same shelf row!
+    const interactMsgs = [
+      ['💕', '💕'],
+      ['안녕!', '반가워!'],
+      ['✨ 짝!', '하이파이브!'],
+      ['🎵', '🎶']
+    ];
+    for (let i = 0; i < this.collectionPets.length; i++) {
+      const a = this.collectionPets[i];
+      if (a.interactCooldown > 0) continue;
+      for (let j = i + 1; j < this.collectionPets.length; j++) {
+        const b = this.collectionPets[j];
+        if (b.interactCooldown > 0) continue;
+        if (Math.abs(a.y - b.y) < 28 && Math.abs(a.x - b.x) < 44) {
+          const pair = interactMsgs[Math.floor(this.rng() * interactMsgs.length)];
+          a.interactCooldown = 3.2;
+          b.interactCooldown = 3.2;
+          a.bubbleText = pair[0];
+          b.bubbleText = pair[1];
+          a.bubbleTimer = 1.3;
+          b.bubbleTimer = 1.3;
+          a.danceTimer = 0.9;
+          b.danceTimer = 0.9;
+          if (a.grounded) {
+            a.vy = -210;
+            a.grounded = false;
+          }
+          if (b.grounded) {
+            b.vy = -210;
+            b.grounded = false;
+          }
+          // Separate gently and turn to greet/pass playfully
+          if (a.x <= b.x) {
+            a.vx = -Math.abs(a.vx);
+            b.vx = Math.abs(b.vx);
+          } else {
+            a.vx = Math.abs(a.vx);
+            b.vx = -Math.abs(b.vx);
+          }
+          this._spawnBurst((a.x + b.x) * 0.5, Math.min(a.y, b.y) - 18, '#f472b6', 8, 130);
+          break;
+        }
+      }
+    }
+  }
+
   resize(width, height) {
     const prevLayout = this.getLayout();
     this.width = width;
@@ -479,6 +682,8 @@ export class ClawEngine {
     this.shoulderBaselineY = null;
     this.clapArmed = true;
     this.caughtDolls = [];
+    this.collectionPets = [];
+    this.exitEffects = [];
     this.chuteDolls = [];
     this.particles = [];
     this.floatingTexts = [];
@@ -1082,6 +1287,9 @@ export class ClawEngine {
           ? '⚡ 황금 피버 100% 포획!'
           : '✊ 꽉 잡았다!!';
       this._spawnFloatingText(grabMsg, this.claw.x, this.claw.y - 34, isBomb ? '#ef4444' : isFever ? '#fde047' : '#4ade80', 1.25);
+      if (!isBomb) {
+        this.celebrateCollection('GRAB', doll);
+      }
       if (this.sound && typeof this.sound.playClawGrab === 'function') {
         this.sound.playClawGrab();
       }
@@ -1127,6 +1335,7 @@ export class ClawEngine {
         const d = this.dolls[i];
         if (d.specialType !== 'BOMB' && d.x <= layout.pitLeft + d.radiusX + 42 && d.y <= layout.dividerTopY + 55) {
           this.dolls.splice(i, 1);
+          const chuteCenterY = (layout.dividerTopY + (layout.cabBottom - 12)) * 0.5;
           this.chuteDolls.push({
             doll: d,
             x: layout.chuteCenterX,
@@ -1135,7 +1344,12 @@ export class ClawEngine {
             vy: 80,
             angle: 0,
             angularVel: 2,
-            targetBottomY: layout.cabBottom + 24
+            targetCenterY: chuteCenterY,
+            isVanishing: false,
+            vanishTimer: 0,
+            vanishDuration: 0.42,
+            scale: 1.0,
+            alpha: 1.0
           });
           break;
         }
@@ -1256,6 +1470,7 @@ export class ClawEngine {
     if (!doll) return;
     this.claw.heldDoll = null;
     const layout = this.getLayout();
+    const chuteCenterY = (layout.dividerTopY + (layout.cabBottom - 12)) * 0.5;
 
     this.chuteDolls.push({
       doll,
@@ -1264,8 +1479,13 @@ export class ClawEngine {
       vx: 0,
       vy: 90,
       angle: doll.angle || 0,
-      angularVel: 1.5,
-      targetBottomY: layout.cabBottom + 24
+      angularVel: 2.2,
+      targetCenterY: chuteCenterY,
+      isVanishing: false,
+      vanishTimer: 0,
+      vanishDuration: 0.42,
+      scale: 1.0,
+      alpha: 1.0
     });
   }
 
@@ -1279,6 +1499,7 @@ export class ClawEngine {
     this.caughtCount++;
     doll.caughtAnim = 1.0;
     this.caughtDolls.push(doll);
+    this._addCollectionPet(doll);
     this.score += doll.points;
     this.onScore(this.score);
     if (this.ui) {
@@ -1306,9 +1527,9 @@ export class ClawEngine {
     }
 
     const layout = this.getLayout();
-    const slot = this.getShelfSlotPosition(this.caughtDolls.length - 1, layout);
-    this._spawnBurst(layout.chuteCenterX, layout.pitFloorY - 40, doll.bodyColor, 16, 200);
-    this._spawnBurst(slot.x, slot.y, '#fde047', 10, 130);
+    const chuteCenterY = (layout.dividerTopY + (layout.cabBottom - 12)) * 0.5;
+    this._spawnBurst(layout.chuteCenterX, chuteCenterY, doll.bodyColor, 18, 210);
+    this.celebrateCollection('WIN', doll);
     const heartSuffix = gainedHeart ? ' +1❤️' : '';
     this._spawnFloatingText(
       `🎉 ${doll.name} 획득! +${doll.points}${heartSuffix}`,
@@ -1376,6 +1597,13 @@ export class ClawEngine {
       }
     }
 
+    this._updateCollectionPets(dt);
+
+    for (let i = this.exitEffects.length - 1; i >= 0; i--) {
+      this.exitEffects[i].life -= dt;
+      if (this.exitEffects[i].life <= 0) this.exitEffects.splice(i, 1);
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -1394,13 +1622,29 @@ export class ClawEngine {
 
     for (let i = this.chuteDolls.length - 1; i >= 0; i--) {
       const cd = this.chuteDolls[i];
-      cd.vy += 980 * dt;
-      cd.y += cd.vy * dt;
-      cd.angle += cd.angularVel * dt;
+      if (!cd.isVanishing) {
+        cd.vy += 980 * dt;
+        cd.y += cd.vy * dt;
+        cd.angle += cd.angularVel * dt;
 
-      if (cd.y >= cd.targetBottomY) {
-        this._awardCaughtDoll(cd.doll);
-        this.chuteDolls.splice(i, 1);
+        if (cd.y >= cd.targetCenterY) {
+          cd.y = cd.targetCenterY;
+          cd.vy = 0;
+          cd.isVanishing = true;
+          cd.vanishTimer = cd.vanishDuration;
+          this.exitEffects.push({ x: cd.x, y: cd.targetCenterY, life: 0.45, maxLife: 0.45 });
+        }
+      } else {
+        cd.vanishTimer -= dt;
+        const frac = clamp(cd.vanishTimer / Math.max(0.01, cd.vanishDuration), 0, 1);
+        cd.scale = 0.08 + frac * 0.92;
+        cd.alpha = frac;
+        cd.angle += 14 * dt;
+
+        if (cd.vanishTimer <= 0) {
+          this._awardCaughtDoll(cd.doll);
+          this.chuteDolls.splice(i, 1);
+        }
       }
     }
   }
@@ -1705,9 +1949,31 @@ export class ClawEngine {
       );
     }
 
-    // 6. Dolls dropping down the chute
+    // 6. Dolls dropping & vanishing right inside center of EXIT box
     for (const cd of this.chuteDolls) {
-      this._renderDoll(ctx, cd.doll, cd.x, cd.y, cd.angle, 1.0);
+      ctx.save();
+      if (cd.alpha != null && cd.alpha < 1) {
+        ctx.globalAlpha = Math.max(0, cd.alpha);
+      }
+      this._renderDoll(ctx, cd.doll, cd.x, cd.y, cd.angle, cd.scale || 1.0);
+      ctx.restore();
+    }
+
+    for (const ex of this.exitEffects) {
+      const t = 1 - clamp(ex.life / ex.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(ex.x, ex.y, 12 + t * 38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(ex.x, ex.y, 6 + t * 24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 7. Enlarged Articulated Mechanical 3-Prong Claw
@@ -1776,11 +2042,45 @@ export class ClawEngine {
     drawSideShelfPanel(16, layout.leftMarginRight - 16, '🧸 획득 컬렉션 (L)');
     drawSideShelfPanel(layout.rightMarginLeft, this.width - layout.rightMarginLeft - 16, '🧸 획득 컬렉션 (R)');
 
-    this.caughtDolls.forEach((doll, idx) => {
-      const slot = this.getShelfSlotPosition(idx, layout);
-      const pop = doll.caughtAnim ? 1 + Math.sin(doll.caughtAnim * Math.PI) * 0.32 : 1;
-      this._renderDoll(ctx, doll, slot.x, slot.y, 0, 0.72 * pop);
-    });
+    if (this.collectionPets.length > 0) {
+      for (const pet of this.collectionPets) {
+        const pop = pet.celebrateTimer > 0 ? 1 + Math.abs(Math.sin(this.elapsedTime * 14)) * 0.14 : 1;
+        const sqX = pet.squash > 0 ? 1 + pet.squash * 0.18 : 1;
+        const sqY = pet.squash > 0 ? 1 - pet.squash * 0.16 : 1;
+        const drawScale = pet.shelfScale * pop;
+
+        ctx.save();
+        ctx.translate(pet.x, pet.y);
+        if (sqX !== 1 || sqY !== 1) ctx.scale(sqX, sqY);
+        this._renderDoll(ctx, pet.doll, 0, 0, pet.tilt || 0, drawScale);
+        ctx.restore();
+
+        if (pet.bubbleTimer > 0 && pet.bubbleText) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, pet.bubbleTimer * 2);
+          ctx.font = '800 12px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          const tw = Math.max(40, pet.bubbleText.length * 10 + 14);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+          ctx.strokeStyle = '#f472b6';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(pet.x - tw * 0.5, pet.y - 54, tw, 20, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(pet.bubbleText, pet.x, pet.y - 40);
+          ctx.restore();
+        }
+      }
+    } else {
+      this.caughtDolls.forEach((doll, idx) => {
+        const slot = this.getShelfSlotPosition(idx, layout);
+        const pop = doll.caughtAnim ? 1 + Math.sin(doll.caughtAnim * Math.PI) * 0.32 : 1;
+        const uniformScale = this.getUniformShelfScale(doll);
+        this._renderDoll(ctx, doll, slot.x, slot.y, 0, uniformScale * pop);
+      });
+    }
 
     ctx.restore();
   }
@@ -1831,6 +2131,14 @@ export class ClawEngine {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#38bdf8';
     ctx.fillText('🎁 EXIT', layout.chuteCenterX, chuteTop + 22);
+
+    // Subtle vanishing portal ring in the exact center of the EXIT box
+    const chuteCenterY = (chuteTop + (layout.cabBottom - 12)) * 0.5;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(layout.chuteCenterX, chuteCenterY, 22, 0, Math.PI * 2);
+    ctx.stroke();
 
     // Tilting Pit Floor Cushion (A-4: slopes gently from Level 2+)
     ctx.save();
