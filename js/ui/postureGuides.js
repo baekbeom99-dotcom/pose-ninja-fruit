@@ -396,6 +396,44 @@ export const MODE_POSTURE_GUIDES = {
         `)
       }
     ]
+  },
+  HOLE_IN_WALL: {
+    title: '🤸 홀 인 더 월 자세 가이드',
+    cards: [
+      {
+        label: '🙌 하늘 만세 스트레칭',
+        badge: '키 성장 기지개',
+        svg: makeStickSvg(`
+          <rect x="10" y="12" width="80" height="76" rx="8" fill="#0ea5e9" opacity="0.22" stroke="#38bdf8" stroke-width="2"/>
+          <circle cx="50" cy="30" r="7" fill="#38bdf8"/>
+          <line x1="50" y1="37" x2="50" y2="61" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="35,18 41,38 50,41 59,38 65,18" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="42,84 50,61 58,84" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        `)
+      },
+      {
+        label: '✈️ 비행기 & 🦋 나비 W자',
+        badge: '어깨·가슴 활짝',
+        svg: makeStickSvg(`
+          <rect x="10" y="12" width="80" height="76" rx="8" fill="#a855f7" opacity="0.22" stroke="#c084fc" stroke-width="2"/>
+          <circle cx="50" cy="34" r="7" fill="#fbbf24"/>
+          <line x1="50" y1="41" x2="50" y2="63" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="20,44 35,44 50,44 65,44 80,44" fill="none" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="41,84 50,63 59,84" fill="none" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        `)
+      },
+      {
+        label: '🐸 개구리 스쿼트 · 🌙 옆구리',
+        badge: '고정 아바타 관절 추적',
+        svg: makeStickSvg(`
+          <rect x="10" y="12" width="80" height="76" rx="8" fill="#14b8a6" opacity="0.22" stroke="#2dd4bf" stroke-width="2"/>
+          <circle cx="50" cy="43" r="7" fill="#38bdf8"/>
+          <line x1="50" y1="50" x2="50" y2="67" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="32,68 41,54 50,53 59,54 68,68" fill="none" stroke="#4ade80" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="35,84 37,71 50,67 63,71 65,84" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        `)
+      }
+    ]
   }
 };
 

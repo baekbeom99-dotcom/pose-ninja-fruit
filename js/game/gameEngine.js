@@ -17,6 +17,7 @@ import { BreakoutEngine } from './breakout/breakoutEngine.js';
 import { MouthEngine } from './mouth/mouthEngine.js';
 import { ClawEngine } from './claw/clawEngine.js';
 import { MoleEngine } from './mole/moleEngine.js';
+import { HoleEngine } from './hole/holeEngine.js';
 import { FaceTracker } from '../camera/faceTracker.js';
 import { soundManager } from '../audio/soundManager.js';
 
@@ -176,6 +177,18 @@ export class GameEngine {
       this.lives = lives;
     };
 
+    // Hole in the Wall Mode Subsystem ("🤸 홀 인 더 월")
+    this.holeEngine = new HoleEngine(this.width, this.height, this.ui, soundManager);
+    this.holeEngine.onGameOver = () => {
+      this.triggerGameOver();
+    };
+    this.holeEngine.onScore = (score) => {
+      this.p1Score = score;
+    };
+    this.holeEngine.onLivesChanged = (lives) => {
+      this.lives = lives;
+    };
+
     this._bindFruitCallbacks();
     this._setupResizeHandler();
     this._bindUIExit();
@@ -306,6 +319,9 @@ export class GameEngine {
       if (this.moleEngine) {
         this.moleEngine.resize(w, h);
       }
+      if (this.holeEngine) {
+        this.holeEngine.resize(w, h);
+      }
     };
 
     window.addEventListener('resize', resize);
@@ -358,6 +374,10 @@ export class GameEngine {
       this.moleEngine.stop();
       this.moleEngine.reset();
     }
+    if (this.holeEngine) {
+      this.holeEngine.stop();
+      this.holeEngine.reset();
+    }
     this.fruitManager.reset();
     this.particles.clear();
     this.ui.updateScores(0, 0, this.isTwoPlayerMode);
@@ -378,7 +398,8 @@ export class GameEngine {
       [CONFIG.MODES.BREAKOUT]: this.breakoutEngine,
       [CONFIG.MODES.MOUTH_CATCH]: this.mouthEngine,
       [CONFIG.MODES.CLAW_MACHINE]: this.clawEngine,
-      [CONFIG.MODES.WHACK_A_MOLE]: this.moleEngine
+      [CONFIG.MODES.WHACK_A_MOLE]: this.moleEngine,
+      [CONFIG.MODES.HOLE_IN_WALL]: this.holeEngine
     };
   }
 
@@ -603,6 +624,15 @@ export class GameEngine {
     if (this.gameMode === CONFIG.MODES.WHACK_A_MOLE) {
       if (this.state === GameState.PLAYING) {
         this.moleEngine.update(dt, currentTime, poses, CONFIG.CANVAS.MIRROR);
+      }
+      this.lastPoses = poses;
+      return;
+    }
+
+    // Hole in the Wall Mode Update Loop (Kids Healthy Stretching - Joint Tracking Only)
+    if (this.gameMode === CONFIG.MODES.HOLE_IN_WALL) {
+      if (this.state === GameState.PLAYING) {
+        this.holeEngine.update(dt, currentTime, poses, CONFIG.CANVAS.MIRROR);
       }
       this.lastPoses = poses;
       return;

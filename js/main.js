@@ -202,6 +202,20 @@ class App {
           this.gameEngine.moleEngine.whackHole(keyMap[e.code]);
         }
       }
+      if (this.gameEngine && this.gameEngine.gameMode === 'HOLE_IN_WALL' && this.gameEngine.state === 'PLAYING') {
+        const digitMap = {
+          Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3,
+          Digit5: 4, Digit6: 5, Digit7: 6, Digit8: 7,
+          Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3,
+          Numpad5: 4, Numpad6: 5, Numpad7: 6, Numpad8: 7
+        };
+        if (e.code in digitMap) {
+          e.preventDefault();
+          this.gameEngine.holeEngine.setPresetPose(digitMap[e.code]);
+        } else if (e.code === 'Digit0' || e.code === 'Escape') {
+          this.gameEngine.holeEngine.clearPresetPose();
+        }
+      }
     });
 
     window.addEventListener('keyup', (e) => {
@@ -246,6 +260,12 @@ class App {
       if (this.gameEngine && this.gameEngine.gameMode === 'WHACK_A_MOLE' && this.gameEngine.state === 'PLAYING') {
         if (!e.target.closest('button')) {
           this.gameEngine.moleEngine.whackAt(e.clientX, e.clientY);
+        }
+        return;
+      }
+      if (this.gameEngine && this.gameEngine.gameMode === 'HOLE_IN_WALL' && this.gameEngine.state === 'PLAYING') {
+        if (!e.target.closest('button')) {
+          this.gameEngine.holeEngine.handlePointerDown(e.clientX, e.clientY);
         }
         return;
       }

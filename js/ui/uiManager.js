@@ -64,6 +64,7 @@ export class UIManager {
     this.btnModeMouth = document.getElementById('btn-mode-mouth');
     this.btnModeClaw = document.getElementById('btn-mode-claw');
     this.btnModeMole = document.getElementById('btn-mode-mole');
+    this.btnModeHole = document.getElementById('btn-mode-hole');
     this.mouthSubmodeRow = document.getElementById('mouth-submode-row');
     this.btnMouthToss = document.getElementById('btn-mouth-toss');
     this.btnMouthRain = document.getElementById('btn-mouth-rain');
@@ -104,7 +105,8 @@ export class UIManager {
       { btn: this.btnModeBreakout, mode: 'BREAKOUT' },
       { btn: this.btnModeMouth, mode: 'MOUTH_CATCH' },
       { btn: this.btnModeClaw, mode: 'CLAW_MACHINE' },
-      { btn: this.btnModeMole, mode: 'WHACK_A_MOLE' }
+      { btn: this.btnModeMole, mode: 'WHACK_A_MOLE' },
+      { btn: this.btnModeHole, mode: 'HOLE_IN_WALL' }
     ];
 
     const updateMouthSubButtons = (sub) => {
@@ -244,7 +246,8 @@ export class UIManager {
       this.btnModeBreakout,
       this.btnModeMouth,
       this.btnModeClaw,
-      this.btnModeMole
+      this.btnModeMole,
+      this.btnModeHole
     ].forEach(btn => {
       if (btn) btn.classList.remove('active');
     });
@@ -435,6 +438,24 @@ export class UIManager {
         this.instructionTip2.innerHTML =
           '🕹️ <strong>간편 조작 지원</strong>: 마우스 클릭/터치 또는 숫자 <code>1~9</code> / <code>Q,W,E,A,S,D,Z,X,C</code> 키로 구멍을 연타할 수 있습니다!';
       }
+    } else if (mode === 'HOLE_IN_WALL') {
+      if (this.btnModeHole) this.btnModeHole.classList.add('active');
+      if (this.instructionModeDesc) {
+        this.instructionModeDesc.innerHTML =
+          '🤸 <strong>홀 인 더 월 · 어린이 스트레칭</strong>: 중앙에 <strong>고정된 아바타</strong>가 내 관절 각도를 그대로 따라 합니다!';
+      }
+      if (this.instructionSpecial) {
+        this.instructionSpecial.innerHTML =
+          '🧱 <strong>스트레칭 벽 통과</strong>: 정면에서 다가오는 벽 구멍에 맞춰 만세·비행기·나비 W자·개구리 스쿼트 등 <strong>8가지 건강 스트레칭</strong>을 따라하세요!';
+      }
+      if (this.instructionTip1) {
+        this.instructionTip1.innerHTML =
+          '🔥 <strong>4연속 통과 보너스</strong>: 연속으로 벽을 통과할수록 점수 배수 상승 + 4연속마다 <code>+1❤️</code> 하트 회복!';
+      }
+      if (this.instructionTip2) {
+        this.instructionTip2.innerHTML =
+          '⌨️ <strong>간편 연습 지원</strong>: 웹캠 관절 추적 외에 숫자 <code>1~8</code> 키나 하단 포즈 버튼을 눌러 동작을 바로 연습할 수 있습니다!';
+      }
     } else {
       restoreFruitTips();
       if (this.btnModeClassic) this.btnModeClassic.classList.add('active');
@@ -455,7 +476,8 @@ export class UIManager {
       mode !== 'BREAKOUT' &&
       mode !== 'MOUTH_CATCH' &&
       mode !== 'CLAW_MACHINE' &&
-      mode !== 'WHACK_A_MOLE'
+      mode !== 'WHACK_A_MOLE' &&
+      mode !== 'HOLE_IN_WALL'
     ) {
       restoreFruitTips();
     }
@@ -478,7 +500,8 @@ export class UIManager {
       gameMode === 'BREAKOUT' ||
       gameMode === 'MOUTH_CATCH' ||
       gameMode === 'CLAW_MACHINE' ||
-      gameMode === 'WHACK_A_MOLE';
+      gameMode === 'WHACK_A_MOLE' ||
+      gameMode === 'HOLE_IN_WALL';
     if (this.livesContainer) {
       this.livesContainer.classList.toggle('hidden', gameMode === 'RED_LIGHT');
     }
@@ -700,6 +723,10 @@ export class UIManager {
       WHACK_A_MOLE: {
         title: '🔨 양손 내리치기! (중앙 보스 위에서 휘두르기!)',
         sub: '🛡️중앙 대형 보스는 위에 망치를 대고 휘둘러 격파! · 💣모자 쓴 폭탄 주의!'
+      },
+      HOLE_IN_WALL: {
+        title: '🤸 아바타 고정 · 관절 스트레칭으로 벽 통과!',
+        sub: '만세·비행기·나비 W자·개구리 스쿼트 등 몸을 쭉쭉 늘려 구멍을 통과하세요!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',
