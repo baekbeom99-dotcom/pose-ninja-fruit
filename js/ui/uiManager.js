@@ -446,15 +446,15 @@ export class UIManager {
       }
       if (this.instructionSpecial) {
         this.instructionSpecial.innerHTML =
-          '🧱 <strong>스트레칭 벽 통과</strong>: 정면에서 다가오는 벽 구멍에 맞춰 만세·비행기·나비 W자·개구리 스쿼트 등 <strong>8가지 건강 스트레칭</strong>을 따라하세요!';
+          '🎬 <strong>방송 스튜디오 12종 전신 스트레칭</strong>: 만세·큰 별·학다리·발레킥·개구리 스쿼트·<strong>측면 런지/투명의자/비행기</strong>까지 팔·다리·측면을 모두 활용하세요!';
       }
       if (this.instructionTip1) {
         this.instructionTip1.innerHTML =
-          '🔥 <strong>4연속 통과 보너스</strong>: 연속으로 벽을 통과할수록 점수 배수 상승 + 4연속마다 <code>+1❤️</code> 하트 회복!';
+          '⚡ <strong>단계별 가속 & 보너스</strong>: 3개 벽을 통과할 때마다 <strong>STAGE UP</strong>으로 벽 속도가 빨라지고, 4연속마다 <code>+1❤️</code> 회복!';
       }
       if (this.instructionTip2) {
         this.instructionTip2.innerHTML =
-          '⌨️ <strong>간편 연습 지원</strong>: 웹캠 관절 추적 외에 숫자 <code>1~8</code> 키나 하단 포즈 버튼을 눌러 동작을 바로 연습할 수 있습니다!';
+          '⌨️ <strong>간편 연습 지원</strong>: 웹캠 전신 관절 추적 외에 키보드 <code>1~9, 0, Q, E</code> 또는 하단 포즈 버튼 클릭으로 동작을 연습할 수 있습니다!';
       }
     } else {
       restoreFruitTips();
@@ -725,8 +725,8 @@ export class UIManager {
         sub: '🛡️중앙 대형 보스는 위에 망치를 대고 휘둘러 격파! · 💣모자 쓴 폭탄 주의!'
       },
       HOLE_IN_WALL: {
-        title: '🤸 아바타 고정 · 관절 스트레칭으로 벽 통과!',
-        sub: '만세·비행기·나비 W자·개구리 스쿼트 등 몸을 쭉쭉 늘려 구멍을 통과하세요!'
+        title: '🤸 스튜디오 생방송! 팔·다리·측면 스트레칭!',
+        sub: '학다리·발레킥·측면 런지까지 온몸 관절로 통과! 3벽마다 STAGE 속도 UP!'
       },
       POOP_DODGE: {
         title: '🙂 머리를 좌우로 움직이세요!',

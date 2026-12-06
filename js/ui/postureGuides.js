@@ -432,6 +432,18 @@ export const MODE_POSTURE_GUIDES = {
           <polyline points="32,68 41,54 50,53 59,54 68,68" fill="none" stroke="#4ade80" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
           <polyline points="35,84 37,71 50,67 63,71 65,84" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
         `)
+      },
+      {
+        label: '🦩 학다리 & 🏹 측면 런지',
+        badge: '다리 균형 · 측면 회전',
+        svg: makeStickSvg(`
+          <rect x="10" y="12" width="80" height="76" rx="8" fill="#f59e0b" opacity="0.22" stroke="#fbbf24" stroke-width="2"/>
+          <circle cx="48" cy="34" r="7" fill="#fde047"/>
+          <polygon points="40,28 53,28 33,33" fill="#ef4444"/>
+          <line x1="48" y1="41" x2="50" y2="62" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+          <polyline points="22,43 36,43 48,43 66,40" fill="none" stroke="#4ade80" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <polyline points="36,84 40,68 50,62 65,72 74,84" fill="none" stroke="#f472b6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        `)
       }
     ]
   }

@@ -1718,6 +1718,26 @@ export class SoundManager {
     osc.start(now);
     osc.stop(now + 0.3);
   }
+
+  playLevelUp(level = 2) {
+    if (!this.ctx || this.isMuted) return;
+    this.resume();
+    const now = this.ctx.currentTime;
+    const base = 587.33 + Math.min(level, 6) * 28;
+    [base, base * 1.25, base * 1.5, base * 2].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.06;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
 }
 
 export const soundManager = new SoundManager();
